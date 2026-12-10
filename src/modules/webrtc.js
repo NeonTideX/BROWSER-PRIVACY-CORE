@@ -17,9 +17,8 @@ export function installWebRTC(win, config, seed, patcher) {
   const Original = win.RTCPeerConnection;
   const proxy = new win.Proxy(Original, {
     construct(target, args, newTarget) {
-      const adjusted = [...args];
-      adjusted[0] = forceRelay(args[0]);
-      return Reflect.construct(target, adjusted, newTarget);
+      args[0] = forceRelay(args[0]);
+      return Reflect.construct(target, args, newTarget);
     },
   });
   patcher.must(patcher.replace(win, 'RTCPeerConnection', { value: proxy }, Original), 'RTCPeerConnection');
@@ -28,10 +27,9 @@ export function installWebRTC(win, config, seed, patcher) {
   }
   patcher.replace(Original.prototype, 'constructor', { value: proxy }, Original);
   patcher.must(patcher.method(Original.prototype, 'setConfiguration', (target, receiver, args) => {
-    const adjusted = [...args];
     // Preserve the native missing-required-argument error.
-    if (args.length) adjusted[0] = forceRelay(args[0]);
-    return Reflect.apply(target, receiver, adjusted);
+    if (args.length) args[0] = forceRelay(args[0]);
+    return Reflect.apply(target, receiver, args);
   }), 'RTCPeerConnection.setConfiguration');
   return true;
 }

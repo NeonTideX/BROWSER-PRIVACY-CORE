@@ -23,24 +23,27 @@ export function installBattery(win, config, seed, patcher) {
   return patcher.must(patcher.replace(proto, 'getBattery', { value: undefined }), 'navigator.getBattery');
 }
 
+function filterNavigatorResult(win, patcher, property, method, filter) {
+  if (!win.navigator[property]) return false;
+  const proto = Object.getPrototypeOf(win.navigator[property]);
+  if (!Object.hasOwn(proto, method)) return false;
+  return patcher.must(patcher.method(proto, method, (target, receiver, args) =>
+    Reflect.apply(target, receiver, args).then(filter)), `${property}.${method}`);
+}
+
 export function installClientHints(win, config, seed, patcher) {
-  if (!config.clientHints || !win.navigator.userAgentData) return false;
-  const proto = Object.getPrototypeOf(win.navigator.userAgentData);
-  if (!Object.hasOwn(proto, 'getHighEntropyValues')) return false;
-  return patcher.must(patcher.method(proto, 'getHighEntropyValues', (target, receiver, args) =>
-    Reflect.apply(target, receiver, args).then(values => {
-      const result = new win.Object();
-      for (const key of ['brands', 'mobile', 'platform']) {
-        if (Object.hasOwn(values, key)) result[key] = values[key];
-      }
-      return result;
-    })), 'userAgentData.getHighEntropyValues');
+  if (!config.clientHints) return false;
+  return filterNavigatorResult(win, patcher, 'userAgentData', 'getHighEntropyValues', values => {
+    const result = new win.Object();
+    for (const key of ['brands', 'mobile', 'platform']) {
+      if (Object.hasOwn(values, key)) result[key] = values[key];
+    }
+    return result;
+  });
 }
 
 export function installMediaDevices(win, config, seed, patcher) {
-  if (!config.mediaDevices || !win.navigator.mediaDevices) return false;
-  const proto = Object.getPrototypeOf(win.navigator.mediaDevices);
-  if (!Object.hasOwn(proto, 'enumerateDevices')) return false;
-  return patcher.must(patcher.method(proto, 'enumerateDevices', (target, receiver, args) =>
-    Reflect.apply(target, receiver, args).then(devices => devices.filter(device => device.label !== ''))), 'mediaDevices.enumerateDevices');
+  if (!config.mediaDevices) return false;
+  return filterNavigatorResult(win, patcher, 'mediaDevices', 'enumerateDevices',
+    devices => devices.filter(device => device.label !== ''));
 }

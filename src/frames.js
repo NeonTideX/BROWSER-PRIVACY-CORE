@@ -12,11 +12,11 @@ export function installFrames(win, config, seed, patcher, install) {
       if (child) install(child);
     } catch { /* Cross-origin or discarded frame. */ }
   }
-  function collect(node, frames) {
+  function forEachFrame(node, handleFrame) {
     const type = node.nodeType;
-    if (type !== 1 && type !== 9 && type !== 11 || node.isConnected === false) return;
-    if (node.localName === 'iframe') frames.add(node);
-    node.querySelectorAll?.('iframe').forEach(frame => frames.add(frame));
+    if ((type !== 1 && type !== 9 && type !== 11) || node.isConnected === false) return;
+    if (node.localName === 'iframe') handleFrame(node);
+    node.querySelectorAll?.('iframe').forEach(handleFrame);
   }
 
   patcher.must(patcher.getter(proto, 'contentWindow', child => {
@@ -30,16 +30,18 @@ export function installFrames(win, config, seed, patcher, install) {
 
   const observer = new win.MutationObserver(records => {
     const frames = new Set();
-    for (const record of records) for (const node of record.addedNodes) collect(node, frames);
+    const collect = frame => frames.add(frame);
+    for (const record of records) {
+      for (const node of record.addedNodes) forEachFrame(node, collect);
+    }
     for (const frame of frames) visit(frame);
   });
   const onLoad = event => { if (event.target?.localName === 'iframe') visit(event.target); };
   try {
     observer.observe(document, { childList: true, subtree: true });
     document.addEventListener('load', onLoad, true);
-    const initial = new Set();
-    collect(document, initial);
-    for (const frame of initial) visit(frame);
+    // The initial document query is already a static list of distinct frames.
+    forEachFrame(document, visit);
   } catch (error) {
     observer.disconnect();
     document.removeEventListener('load', onLoad, true);

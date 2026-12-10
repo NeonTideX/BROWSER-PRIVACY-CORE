@@ -34,7 +34,7 @@ Do not publish only the generated files while withholding corresponding source a
 
 ## Update links
 
-Generated metadata includes the real `@homepageURL`, `@supportURL`, `@downloadURL`, and `@updateURL` for this repository. Download and update checks use each profile's standalone raw file on `main`. Userscript managers control when updates are checked and installed. If a fork should distribute its own updates, change all four URLs in `scripts/build.mjs`, regenerate both scripts, and test the manager's installation/update behavior.
+Generated metadata includes the real `@homepageURL`, `@supportURL`, `@downloadURL`, and `@updateURL` for this repository. Download and update checks use each profile's standalone raw file on `main`. Userscript managers control when updates are checked and installed. To distribute updates from a fork, set `repository` in `scripts/build.mjs` to the fork's owner and repository name, regenerate both scripts, and test the manager's installation/update behavior.
 
 ## Supply chain
 

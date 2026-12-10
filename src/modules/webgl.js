@@ -6,13 +6,18 @@ export function installWebGL(win, config, seed, patcher) {
     if (!proto) continue;
     patcher.must(patcher.method(proto, 'getParameter', (target, receiver, args) => {
       let parameter;
-      const adjusted = [...args];
       if (args.length) {
         // Let native receiver validation run before argument coercion. Record the enum
         // during its one conversion, including strings and custom valueOf objects.
-        adjusted[0] = { valueOf() { parameter = +args[0]; return parameter; } };
+        const input = args[0];
+        args[0] = {
+          valueOf() {
+            parameter = +input;
+            return parameter;
+          },
+        };
       }
-      const result = Reflect.apply(target, receiver, adjusted);
+      const result = Reflect.apply(target, receiver, args);
       // First execute native validation; never synthesize results for invalid enums/receivers.
       const enumValue = parameter >>> 0;
       if ((enumValue === 0x9245 || enumValue === 0x9246) && typeof result === 'string') return 'WebGL';

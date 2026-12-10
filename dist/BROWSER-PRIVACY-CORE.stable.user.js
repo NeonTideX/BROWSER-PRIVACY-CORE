@@ -68,7 +68,7 @@ function getSeed(win) {
 function createPatcher(win) {
   const nativeSources = new WeakMap();
   const originalToString = win.Function.prototype.toString;
-  const changes = [];
+  let changes;
   let maskedToString;
 
   function replace(owner, key, descriptor, original) {
@@ -84,7 +84,7 @@ function createPatcher(win) {
       delete replacement.writable;
     }
     Object.defineProperty(owner, key, replacement);
-    changes.push({ owner, key, descriptor: current });
+    changes?.push({ owner, key, descriptor: current });
     if (original && typeof (descriptor.value ?? descriptor.get) === 'function') {
       nativeSources.set(descriptor.value ?? descriptor.get,
         Reflect.apply(originalToString, original, []));
@@ -129,21 +129,24 @@ function createPatcher(win) {
   }
 
   function transaction(install) {
-    const checkpoint = changes.length;
-    function rollback() {
-      for (let index = changes.length - 1; index >= checkpoint; index--) {
-        const change = changes[index];
-        Object.defineProperty(change.owner, change.key, change.descriptor);
-      }
-      changes.length = checkpoint;
-    }
+    // Inner installs share the outer undo log. Only the outermost commit releases it.
+    const parent = changes;
+    const journal = parent ?? [];
+    changes = journal;
+    const checkpoint = journal.length;
+    let result;
     try {
-      const result = install();
-      if (!result) rollback();
+      result = install();
       return result;
-    } catch (error) {
-      rollback();
-      throw error;
+    } finally {
+      changes = parent;
+      if (!result) {
+        for (let index = journal.length - 1; index >= checkpoint; index--) {
+          const { owner, key, descriptor } = journal[index];
+          Object.defineProperty(owner, key, descriptor);
+        }
+        journal.length = checkpoint;
+      }
     }
   }
 
@@ -157,6 +160,22 @@ function quantizeHardware(actual, cap) {
   return bucket;
 }
 
+function maskPixelRange(data, seed, stride, start, end, bufferOffset) {
+  // Each absolute-coordinate block contributes at most one candidate in [start, end).
+  const lastBlock = Math.floor((end - 1) / stride);
+  for (let block = Math.floor(start / stride); block <= lastBlock; block++) {
+    const value = mix32(seed ^ mix32(block));
+    const coordinate = block * stride + value % stride;
+    if (coordinate < start || coordinate >= end) continue;
+    const offset = (coordinate + bufferOffset) * 4;
+    if (data[offset + 3] !== 255) continue;
+    // Replacing an RGB bit leaves alpha untouched and repeated reads idempotent.
+    for (let channel = 0; channel < 3; channel++) {
+      data[offset + channel] = (data[offset + channel] & 254) | ((value >>> (8 + channel)) & 1);
+    }
+  }
+}
+
 function perturbPixels(image, seed, stride, canvasWidth, canvasHeight, x = 0, y = 0) {
   if (Object.prototype.toString.call(image.data) !== '[object Uint8ClampedArray]') return;
   if (!Number.isSafeInteger(stride) || stride < 1) return;
@@ -166,26 +185,18 @@ function perturbPixels(image, seed, stride, canvasWidth, canvasHeight, x = 0, y 
   const lastRow = Math.min(image.height, canvasHeight - y);
   const left = Math.max(0, x);
   const right = Math.min(canvasWidth, x + image.width);
-  if (left >= right) return;
+  if (left >= right || firstRow >= lastRow) return;
+  if (x === 0 && image.width === canvasWidth) {
+    // Full-width reads are contiguous, including vertically clipped crops.
+    const surfaceStart = y * canvasWidth;
+    maskPixelRange(data, basis, stride, surfaceStart + firstRow * canvasWidth,
+      surfaceStart + lastRow * canvasWidth, -surfaceStart);
+    return;
+  }
   for (let row = firstRow; row < lastRow; row++) {
-    const absoluteY = y + row;
-    const rowStart = absoluteY * canvasWidth;
-    const firstPixel = rowStart + left;
-    const lastPixel = rowStart + right - 1;
-    // Select one candidate per absolute-coordinate block instead of hashing every pixel.
-    const lastBlock = Math.floor(lastPixel / stride);
-    for (let block = Math.floor(firstPixel / stride); block <= lastBlock; block++) {
-      const value = mix32(basis ^ mix32(block));
-      const coordinate = block * stride + value % stride;
-      if (coordinate < firstPixel || coordinate > lastPixel) continue;
-      const offset = (row * image.width + coordinate - rowStart - x) * 4;
-      // Keep transparent and premultiplied-alpha pixels intact.
-      if (data[offset + 3] !== 255) continue;
-      // Replacing a bit is idempotent, unlike adding fresh random noise.
-      for (let channel = 0; channel < 3; channel++) {
-        data[offset + channel] = (data[offset + channel] & 254) | ((value >>> (8 + channel)) & 1);
-      }
-    }
+    const rowStart = (y + row) * canvasWidth;
+    maskPixelRange(data, basis, stride, rowStart + left, rowStart + right,
+      row * image.width - rowStart - x);
   }
 }
 
@@ -204,11 +215,11 @@ function installFrames(win, config, seed, patcher, install) {
       if (child) install(child);
     } catch { /* Cross-origin or discarded frame. */ }
   }
-  function collect(node, frames) {
+  function forEachFrame(node, handleFrame) {
     const type = node.nodeType;
-    if (type !== 1 && type !== 9 && type !== 11 || node.isConnected === false) return;
-    if (node.localName === 'iframe') frames.add(node);
-    node.querySelectorAll?.('iframe').forEach(frame => frames.add(frame));
+    if ((type !== 1 && type !== 9 && type !== 11) || node.isConnected === false) return;
+    if (node.localName === 'iframe') handleFrame(node);
+    node.querySelectorAll?.('iframe').forEach(handleFrame);
   }
 
   patcher.must(patcher.getter(proto, 'contentWindow', child => {
@@ -222,16 +233,18 @@ function installFrames(win, config, seed, patcher, install) {
 
   const observer = new win.MutationObserver(records => {
     const frames = new Set();
-    for (const record of records) for (const node of record.addedNodes) collect(node, frames);
+    const collect = frame => frames.add(frame);
+    for (const record of records) {
+      for (const node of record.addedNodes) forEachFrame(node, collect);
+    }
     for (const frame of frames) visit(frame);
   });
   const onLoad = event => { if (event.target?.localName === 'iframe') visit(event.target); };
   try {
     observer.observe(document, { childList: true, subtree: true });
     document.addEventListener('load', onLoad, true);
-    const initial = new Set();
-    collect(document, initial);
-    for (const frame of initial) visit(frame);
+    // The initial document query is already a static list of distinct frames.
+    forEachFrame(document, visit);
   } catch (error) {
     observer.disconnect();
     document.removeEventListener('load', onLoad, true);
@@ -243,39 +256,20 @@ function installFrames(win, config, seed, patcher, install) {
 // Source: src/modules/canvas.js
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-function installCanvas(win, config, seed, patcher) {
-  const canvasProto = win.HTMLCanvasElement?.prototype;
-  const contextProto = win.CanvasRenderingContext2D?.prototype;
-  if (!canvasProto || !contextProto) return false;
-  const nativeGetImageData = contextProto.getImageData;
-  const nativePutImageData = contextProto.putImageData;
-  const nativeDrawImage = contextProto.drawImage;
-  const nativeGetContext = canvasProto.getContext;
-  const offscreenProto = win.OffscreenCanvas?.prototype;
-  const offscreenGetContext = offscreenProto?.getContext;
-  let offscreenContextProto = win.OffscreenCanvasRenderingContext2D?.prototype;
-  if (offscreenProto && !offscreenContextProto) {
-    try {
-      offscreenContextProto = Object.getPrototypeOf(new win.OffscreenCanvas(1, 1).getContext('2d'));
-    } catch { /* Some engines expose the surface without a 2D context. */ }
-  }
-  const offscreenRead = offscreenContextProto?.getImageData;
-  const offscreenWrite = offscreenContextProto?.putImageData;
-  const offscreenDraw = offscreenContextProto?.drawImage;
+function canvasExportHandler(surfaceProto, contextProto, createCopy, config, seed) {
+  const getContext = surfaceProto.getContext;
+  const read = contextProto?.getImageData;
+  const write = contextProto?.putImageData;
+  const draw = contextProto?.drawImage;
 
-  function snapshot(source, offscreen) {
+  function snapshot(source) {
     const width = source.width;
     const height = source.height;
     if (!width || !height || width * height > config.maxCanvasPixels) return null;
-    // Never call getContext on the source: that can permanently select its context type.
-    const copy = offscreen ? new win.OffscreenCanvas(width, height) : win.document.createElement('canvas');
-    if (!offscreen) { copy.width = width; copy.height = height; }
-    const context = Reflect.apply(offscreen ? offscreenGetContext : nativeGetContext, copy,
-      ['2d', { willReadFrequently: true }]);
+    // Getting a context on the source could permanently select its context type.
+    const copy = createCopy(width, height);
+    const context = Reflect.apply(getContext, copy, ['2d', { willReadFrequently: true }]);
     if (!context) return null;
-    const read = offscreen ? offscreenRead : nativeGetImageData;
-    const write = offscreen ? offscreenWrite : nativePutImageData;
-    const draw = offscreen ? offscreenDraw : nativeDrawImage;
     Reflect.apply(draw, context, [source, 0, 0]);
     // Captured reads avoid layering protection on temporary surfaces.
     const image = Reflect.apply(read, context, [0, 0, width, height]);
@@ -284,40 +278,61 @@ function installCanvas(win, config, seed, patcher) {
     return copy;
   }
 
+  return (target, receiver, args) => {
+    let copy;
+    try { copy = snapshot(receiver); } catch { /* Let the native export handle taint and invalid receivers. */ }
+    // Keep callbacks, coercion, and native exceptions outside the fallback catch.
+    return Reflect.apply(target, copy ?? receiver, args);
+  };
+}
+
+function installCanvas(win, config, seed, patcher) {
+  const canvasProto = win.HTMLCanvasElement?.prototype;
+  const contextProto = win.CanvasRenderingContext2D?.prototype;
+  if (!canvasProto || !contextProto) return false;
+  const offscreenProto = win.OffscreenCanvas?.prototype;
+  let offscreenContextProto = win.OffscreenCanvasRenderingContext2D?.prototype;
+  if (offscreenProto && !offscreenContextProto) {
+    try {
+      offscreenContextProto = Object.getPrototypeOf(new win.OffscreenCanvas(1, 1).getContext('2d'));
+    } catch { /* Some engines expose the surface without a 2D context. */ }
+  }
+  function createCanvas(width, height) {
+    const copy = win.document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    return copy;
+  }
+
+  const exportCanvas = canvasExportHandler(canvasProto, contextProto, createCanvas, config, seed);
   for (const key of ['toDataURL', 'toBlob']) {
-    patcher.must(patcher.method(canvasProto, key, (target, receiver, args) => {
-      let copy;
-      try { copy = snapshot(receiver, false); } catch { /* Native call preserves taint and receiver errors. */ }
-      // Keep callbacks, coercion, and native exceptions outside the fallback catch.
-      return Reflect.apply(target, copy ?? receiver, args);
-    }), `canvas.${key}`);
+    patcher.must(patcher.method(canvasProto, key, exportCanvas), `canvas.${key}`);
   }
 
   if (offscreenProto) {
-    patcher.must(patcher.method(offscreenProto, 'convertToBlob', (target, receiver, args) => {
-      let copy;
-      try { copy = snapshot(receiver, true); } catch { /* Unsupported or detached surface. */ }
-      return Reflect.apply(target, copy ?? receiver, args);
-    }), 'OffscreenCanvas.convertToBlob');
+    const exportOffscreen = canvasExportHandler(offscreenProto, offscreenContextProto,
+      (width, height) => new win.OffscreenCanvas(width, height), config, seed);
+    patcher.must(patcher.method(offscreenProto, 'convertToBlob', exportOffscreen), 'OffscreenCanvas.convertToBlob');
   }
 
   if (config.canvasReadback) {
     for (const proto of new Set([contextProto, offscreenContextProto])) {
       if (!proto) continue;
       patcher.must(patcher.method(proto, 'getImageData', (target, receiver, args) => {
+        if (args.length < 4) return Reflect.apply(target, receiver, args);
         const coordinates = [];
-        const adjusted = [...args];
-        if (args.length >= 4) {
-          for (let index = 0; index < 4; index++) {
-            adjusted[index] = { valueOf() {
-              const number = +args[index];
+        for (let index = 0; index < 4; index++) {
+          const input = args[index];
+          args[index] = {
+            valueOf() {
+              const number = +input;
               coordinates[index] = Math.trunc(number);
               return number;
-            } };
-          }
+            },
+          };
         }
         // Native checks the receiver and converts each original argument exactly once.
-        const image = Reflect.apply(target, receiver, adjusted);
+        const image = Reflect.apply(target, receiver, args);
         if (coordinates.length === 4 && image.width * image.height <= config.maxCanvasPixels) {
           const x = coordinates[0] + Math.min(0, coordinates[2]);
           const y = coordinates[1] + Math.min(0, coordinates[3]);
@@ -356,26 +371,29 @@ function installBattery(win, config, seed, patcher) {
   return patcher.must(patcher.replace(proto, 'getBattery', { value: undefined }), 'navigator.getBattery');
 }
 
+function filterNavigatorResult(win, patcher, property, method, filter) {
+  if (!win.navigator[property]) return false;
+  const proto = Object.getPrototypeOf(win.navigator[property]);
+  if (!Object.hasOwn(proto, method)) return false;
+  return patcher.must(patcher.method(proto, method, (target, receiver, args) =>
+    Reflect.apply(target, receiver, args).then(filter)), `${property}.${method}`);
+}
+
 function installClientHints(win, config, seed, patcher) {
-  if (!config.clientHints || !win.navigator.userAgentData) return false;
-  const proto = Object.getPrototypeOf(win.navigator.userAgentData);
-  if (!Object.hasOwn(proto, 'getHighEntropyValues')) return false;
-  return patcher.must(patcher.method(proto, 'getHighEntropyValues', (target, receiver, args) =>
-    Reflect.apply(target, receiver, args).then(values => {
-      const result = new win.Object();
-      for (const key of ['brands', 'mobile', 'platform']) {
-        if (Object.hasOwn(values, key)) result[key] = values[key];
-      }
-      return result;
-    })), 'userAgentData.getHighEntropyValues');
+  if (!config.clientHints) return false;
+  return filterNavigatorResult(win, patcher, 'userAgentData', 'getHighEntropyValues', values => {
+    const result = new win.Object();
+    for (const key of ['brands', 'mobile', 'platform']) {
+      if (Object.hasOwn(values, key)) result[key] = values[key];
+    }
+    return result;
+  });
 }
 
 function installMediaDevices(win, config, seed, patcher) {
-  if (!config.mediaDevices || !win.navigator.mediaDevices) return false;
-  const proto = Object.getPrototypeOf(win.navigator.mediaDevices);
-  if (!Object.hasOwn(proto, 'enumerateDevices')) return false;
-  return patcher.must(patcher.method(proto, 'enumerateDevices', (target, receiver, args) =>
-    Reflect.apply(target, receiver, args).then(devices => devices.filter(device => device.label !== ''))), 'mediaDevices.enumerateDevices');
+  if (!config.mediaDevices) return false;
+  return filterNavigatorResult(win, patcher, 'mediaDevices', 'enumerateDevices',
+    devices => devices.filter(device => device.label !== ''));
 }
 
 // Source: src/modules/webgl.js
@@ -387,13 +405,18 @@ function installWebGL(win, config, seed, patcher) {
     if (!proto) continue;
     patcher.must(patcher.method(proto, 'getParameter', (target, receiver, args) => {
       let parameter;
-      const adjusted = [...args];
       if (args.length) {
         // Let native receiver validation run before argument coercion. Record the enum
         // during its one conversion, including strings and custom valueOf objects.
-        adjusted[0] = { valueOf() { parameter = +args[0]; return parameter; } };
+        const input = args[0];
+        args[0] = {
+          valueOf() {
+            parameter = +input;
+            return parameter;
+          },
+        };
       }
-      const result = Reflect.apply(target, receiver, adjusted);
+      const result = Reflect.apply(target, receiver, args);
       // First execute native validation; never synthesize results for invalid enums/receivers.
       const enumValue = parameter >>> 0;
       if ((enumValue === 0x9245 || enumValue === 0x9246) && typeof result === 'string') return 'WebGL';
@@ -437,9 +460,8 @@ function installWebRTC(win, config, seed, patcher) {
   const Original = win.RTCPeerConnection;
   const proxy = new win.Proxy(Original, {
     construct(target, args, newTarget) {
-      const adjusted = [...args];
-      adjusted[0] = forceRelay(args[0]);
-      return Reflect.construct(target, adjusted, newTarget);
+      args[0] = forceRelay(args[0]);
+      return Reflect.construct(target, args, newTarget);
     },
   });
   patcher.must(patcher.replace(win, 'RTCPeerConnection', { value: proxy }, Original), 'RTCPeerConnection');
@@ -448,10 +470,9 @@ function installWebRTC(win, config, seed, patcher) {
   }
   patcher.replace(Original.prototype, 'constructor', { value: proxy }, Original);
   patcher.must(patcher.method(Original.prototype, 'setConfiguration', (target, receiver, args) => {
-    const adjusted = [...args];
     // Preserve the native missing-required-argument error.
-    if (args.length) adjusted[0] = forceRelay(args[0]);
-    return Reflect.apply(target, receiver, adjusted);
+    if (args.length) args[0] = forceRelay(args[0]);
+    return Reflect.apply(target, receiver, args);
   }), 'RTCPeerConnection.setConfiguration');
   return true;
 }
@@ -471,12 +492,13 @@ function installAudio(win, config, seed, patcher) {
     const basis = mix32(seed ^ buffer.length ^ buffer.sampleRate);
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
       const data = Reflect.apply(nativeGetChannelData, buffer, [channel]);
+      const channelSeed = basis ^ mix32(channel);
       for (let index = 0; index < data.length; index += 64) {
-        const value = mix32(basis ^ index ^ mix32(channel));
         // Keep silence silent; never add audible-level dither to output pipelines.
-        if (data[index] !== 0 && Number.isFinite(data[index])) {
-          data[index] = Math.fround(data[index] + ((value & 1) ? 1 : -1) * 1e-7);
-        }
+        const sample = data[index];
+        if (sample === 0 || !Number.isFinite(sample)) continue;
+        const direction = (mix32(channelSeed ^ index) & 1) ? 1 : -1;
+        data[index] = Math.fround(sample + direction * 1e-7);
       }
     }
     return buffer;
@@ -501,45 +523,53 @@ function installAudio(win, config, seed, patcher) {
 // Source: src/runtime.js
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+const installers = [
+  ['canvas', installCanvas],
+  ['webgl', installWebGL],
+  ['navigator', installNavigator],
+  ['battery', installBattery],
+  ['clientHints', installClientHints],
+  ['mediaDevices', installMediaDevices],
+  ['webrtc', installWebRTC],
+  ['offlineAudio', installAudio],
+  ['frames', installFrames],
+];
+
+function installModules(win, config, seed, install, modules) {
+  const patcher = createPatcher(win);
+  for (const [name, installer] of installers) {
+    try {
+      const active = patcher.transaction(() => installer(win, config, seed, patcher, install));
+      modules[name] = active ? 'enabled' : 'inactive';
+    } catch {
+      // Optional/locked-down APIs must not prevent the other modules from starting.
+      modules[name] = 'unavailable';
+    }
+  }
+  try {
+    modules.nativeSources = patcher.maskSources() ? 'enabled' : 'unavailable';
+  } catch { modules.nativeSources = 'unavailable'; }
+  Object.freeze(modules);
+}
+
 function installPrivacyCore(root, config, version) {
   const marker = Symbol.for('BrowserPrivacyCore');
   // The alias also stops an enabled 6.x script from stacking on top of V1.
   const legacyMarker = Symbol.for('BrowserPrivacyCore.v6');
   const seeds = new Map();
-  const installers = [
-    ['canvas', installCanvas], ['webgl', installWebGL], ['navigator', installNavigator],
-    ['battery', installBattery], ['clientHints', installClientHints],
-    ['mediaDevices', installMediaDevices], ['webrtc', installWebRTC],
-    ['offlineAudio', installAudio], ['frames', installFrames],
-  ];
   function install(win) {
     try {
       // WindowProxy identity survives navigation; only the document's marker is a valid guard.
       if (win[marker] || win[legacyMarker]) return;
       // Reading document performs the same-origin check before any patches are attempted.
-      const document = win.document;
-      if (!document) return;
+      if (!win.document) return;
       const modules = {};
       const status = Object.freeze({ version, profile: config.id, modules });
       Object.defineProperty(win, marker, { value: status });
       try { Object.defineProperty(win, legacyMarker, { value: status }); } catch { /* Legacy collision. */ }
       const origin = getOrigin(win);
       if (!seeds.has(origin)) seeds.set(origin, getSeed(win));
-      const seed = seeds.get(origin);
-      const patcher = createPatcher(win);
-      for (const [name, installer] of installers) {
-        try {
-          modules[name] = patcher.transaction(() => installer(win, config, seed, patcher, install))
-            ? 'enabled' : 'inactive';
-        } catch {
-          // Optional/locked-down APIs must not prevent the other modules from starting.
-          modules[name] = 'unavailable';
-        }
-      }
-      try {
-        modules.nativeSources = patcher.maskSources() ? 'enabled' : 'unavailable';
-      } catch { modules.nativeSources = 'unavailable'; }
-      Object.freeze(modules);
+      installModules(win, config, seeds.get(origin), install, modules);
     } catch { /* Restricted, discarded, or inaccessible realm. */ }
   }
   install(root);

@@ -46,7 +46,7 @@ export function getSeed(win) {
 export function createPatcher(win) {
   const nativeSources = new WeakMap();
   const originalToString = win.Function.prototype.toString;
-  const changes = [];
+  let changes;
   let maskedToString;
 
   function replace(owner, key, descriptor, original) {
@@ -62,7 +62,7 @@ export function createPatcher(win) {
       delete replacement.writable;
     }
     Object.defineProperty(owner, key, replacement);
-    changes.push({ owner, key, descriptor: current });
+    changes?.push({ owner, key, descriptor: current });
     if (original && typeof (descriptor.value ?? descriptor.get) === 'function') {
       nativeSources.set(descriptor.value ?? descriptor.get,
         Reflect.apply(originalToString, original, []));
@@ -107,21 +107,24 @@ export function createPatcher(win) {
   }
 
   function transaction(install) {
-    const checkpoint = changes.length;
-    function rollback() {
-      for (let index = changes.length - 1; index >= checkpoint; index--) {
-        const change = changes[index];
-        Object.defineProperty(change.owner, change.key, change.descriptor);
-      }
-      changes.length = checkpoint;
-    }
+    // Inner installs share the outer undo log. Only the outermost commit releases it.
+    const parent = changes;
+    const journal = parent ?? [];
+    changes = journal;
+    const checkpoint = journal.length;
+    let result;
     try {
-      const result = install();
-      if (!result) rollback();
+      result = install();
       return result;
-    } catch (error) {
-      rollback();
-      throw error;
+    } finally {
+      changes = parent;
+      if (!result) {
+        for (let index = journal.length - 1; index >= checkpoint; index--) {
+          const { owner, key, descriptor } = journal[index];
+          Object.defineProperty(owner, key, descriptor);
+        }
+        journal.length = checkpoint;
+      }
     }
   }
 
@@ -135,6 +138,22 @@ export function quantizeHardware(actual, cap) {
   return bucket;
 }
 
+function maskPixelRange(data, seed, stride, start, end, bufferOffset) {
+  // Each absolute-coordinate block contributes at most one candidate in [start, end).
+  const lastBlock = Math.floor((end - 1) / stride);
+  for (let block = Math.floor(start / stride); block <= lastBlock; block++) {
+    const value = mix32(seed ^ mix32(block));
+    const coordinate = block * stride + value % stride;
+    if (coordinate < start || coordinate >= end) continue;
+    const offset = (coordinate + bufferOffset) * 4;
+    if (data[offset + 3] !== 255) continue;
+    // Replacing an RGB bit leaves alpha untouched and repeated reads idempotent.
+    for (let channel = 0; channel < 3; channel++) {
+      data[offset + channel] = (data[offset + channel] & 254) | ((value >>> (8 + channel)) & 1);
+    }
+  }
+}
+
 export function perturbPixels(image, seed, stride, canvasWidth, canvasHeight, x = 0, y = 0) {
   if (Object.prototype.toString.call(image.data) !== '[object Uint8ClampedArray]') return;
   if (!Number.isSafeInteger(stride) || stride < 1) return;
@@ -144,25 +163,17 @@ export function perturbPixels(image, seed, stride, canvasWidth, canvasHeight, x 
   const lastRow = Math.min(image.height, canvasHeight - y);
   const left = Math.max(0, x);
   const right = Math.min(canvasWidth, x + image.width);
-  if (left >= right) return;
+  if (left >= right || firstRow >= lastRow) return;
+  if (x === 0 && image.width === canvasWidth) {
+    // Full-width reads are contiguous, including vertically clipped crops.
+    const surfaceStart = y * canvasWidth;
+    maskPixelRange(data, basis, stride, surfaceStart + firstRow * canvasWidth,
+      surfaceStart + lastRow * canvasWidth, -surfaceStart);
+    return;
+  }
   for (let row = firstRow; row < lastRow; row++) {
-    const absoluteY = y + row;
-    const rowStart = absoluteY * canvasWidth;
-    const firstPixel = rowStart + left;
-    const lastPixel = rowStart + right - 1;
-    // Select one candidate per absolute-coordinate block instead of hashing every pixel.
-    const lastBlock = Math.floor(lastPixel / stride);
-    for (let block = Math.floor(firstPixel / stride); block <= lastBlock; block++) {
-      const value = mix32(basis ^ mix32(block));
-      const coordinate = block * stride + value % stride;
-      if (coordinate < firstPixel || coordinate > lastPixel) continue;
-      const offset = (row * image.width + coordinate - rowStart - x) * 4;
-      // Keep transparent and premultiplied-alpha pixels intact.
-      if (data[offset + 3] !== 255) continue;
-      // Replacing a bit is idempotent, unlike adding fresh random noise.
-      for (let channel = 0; channel < 3; channel++) {
-        data[offset + channel] = (data[offset + channel] & 254) | ((value >>> (8 + channel)) & 1);
-      }
-    }
+    const rowStart = (y + row) * canvasWidth;
+    maskPixelRange(data, basis, stride, rowStart + left, rowStart + right,
+      row * image.width - rowStart - x);
   }
 }

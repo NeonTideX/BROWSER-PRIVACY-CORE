@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-Changes after the latest published version will be recorded here.
+- Process full-width canvas reads in one pass over the intersecting blocks, preserving the existing mask bytes and crop alignment.
+- Share canvas export and navigator result handling, reduce temporary allocations in API wrappers, and release descriptor rollback records after installation.
+- Reuse assembled source across both builds and reuse the verified artifact list during release packaging.
 
 ## [1.0.0] - 2026-10-26
 

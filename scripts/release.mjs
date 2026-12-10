@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { mkdir, cp, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { build, root, outputs } from './build.mjs';
+import { checkedOutputs, root } from './build.mjs';
 
-await build(true);
+const artifacts = await checkedOutputs();
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const directory = join(root, 'release', `v${version}`);
 await mkdir(directory, { recursive: true });
-for (const filename of (await outputs()).keys()) {
+for (const filename of artifacts.keys()) {
   await copyFile(join(root, 'dist', filename), join(directory, filename));
 }
 for (const filename of ['LICENSE', 'README.md', 'CHANGELOG.md']) {

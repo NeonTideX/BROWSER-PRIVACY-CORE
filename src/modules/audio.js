@@ -13,12 +13,13 @@ export function installAudio(win, config, seed, patcher) {
     const basis = mix32(seed ^ buffer.length ^ buffer.sampleRate);
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
       const data = Reflect.apply(nativeGetChannelData, buffer, [channel]);
+      const channelSeed = basis ^ mix32(channel);
       for (let index = 0; index < data.length; index += 64) {
-        const value = mix32(basis ^ index ^ mix32(channel));
         // Keep silence silent; never add audible-level dither to output pipelines.
-        if (data[index] !== 0 && Number.isFinite(data[index])) {
-          data[index] = Math.fround(data[index] + ((value & 1) ? 1 : -1) * 1e-7);
-        }
+        const sample = data[index];
+        if (sample === 0 || !Number.isFinite(sample)) continue;
+        const direction = (mix32(channelSeed ^ index) & 1) ? 1 : -1;
+        data[index] = Math.fround(sample + direction * 1e-7);
       }
     }
     return buffer;
