@@ -31,9 +31,14 @@ export function createPlan(extra?: Restricted) {
     }
     for (const [key, enable] of entries) {
       try {
-        const active = context.patch.transaction(() => enable(context));
-        modules[key] = active ? 'enabled' : 'inactive';
-        if (!active) reasons[key] = 'missing';
+        const result = context.patch.transaction(() => enable(context));
+        if (typeof result === 'string') {
+          modules[key] = 'partial';
+          reasons[key] = result;
+        } else {
+          modules[key] = result ? 'enabled' : 'inactive';
+          if (!result) reasons[key] = 'missing';
+        }
       } catch (error) {
         modules[key] = 'unavailable';
         reasons[key] = error instanceof RollbackError ? 'rollback-failed' : 'patch-failed';

@@ -28,6 +28,7 @@
     li span { color: #acbfce; text-align: right; }
     li[data-state="enabled"] span { color: #8fe4bf; }
     li[data-state="unavailable"] span { color: #ffc2ac; }
+    li[data-state="partial"] span { color: #f7d991; }
     summary { cursor: pointer; color: #8fe4d6; margin-bottom: 12px; }
     footer { color: #8c9cae; margin-top: 36px; font-size: .85rem; }
   </style>
@@ -60,7 +61,7 @@
     document.getElementById('status').textContent = active
       ? `${active.profile.toUpperCase()} / ${active.version}`
       : 'No active profile detected. Check your host settings or installation and reload.';
-    const reasons = { disabled: 'Outside profile', missing: 'API missing', 'patch-failed': 'Install failed', 'rollback-failed': 'Rollback incomplete' };
+    const reasons = { disabled: 'Outside profile', missing: 'API missing', 'constructor-locked': 'Partial · locked reference', 'patch-failed': 'Install failed', 'rollback-failed': 'Rollback incomplete' };
     for (const [key, state] of Object.entries(active?.modules ?? {})) {
       const row = document.createElement('li');
       row.dataset.state = state;

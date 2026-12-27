@@ -7,6 +7,35 @@ import { createController } from '../src/extension/controller.ts';
 
 const pin = (host, mode) => ({ action: 'rule', host, mode });
 
+test('creating and removing the first override never leaves the active host without a profile', async () => {
+  const before = readSettings({});
+  const after = applyCommand(before, pin('calls.example', 'hardened'));
+  const scripts = new Map();
+  const history = [];
+  function record() {
+    const covers = pattern => pattern === '*://calls.example/*' || pattern === 'https://*/*';
+    const active = [...scripts.values()].filter(item =>
+      item.matches.some(covers) && !item.excludeMatches.some(covers));
+    assert.equal(active.length, 1);
+    history.push(active[0].js[0]);
+  }
+  const set = async items => {
+    for (const item of items) scripts.set(item.id, item);
+    record();
+  };
+  const registry = {
+    getRegisteredContentScripts: async () => [...scripts.values()],
+    registerContentScripts: set,
+    updateContentScripts: set,
+    unregisterContentScripts: async ({ ids }) => {
+      for (const id of ids) scripts.delete(id);
+      record();
+    },
+  };
+  for (const settings of [before, after, before]) await reconcile(registry, settings);
+  assert.deepEqual(history, ['stable.js', 'stable.js', 'hardened.js', 'stable.js', 'stable.js']);
+});
+
 test('legacy pauses migrate without accepting paths, credentials or wildcard rules', () => {
   const state = readSettings({ excluded: ['one.example', 'one.example', '*', '*.example', 'bad/path', 'a@b', null] });
   assert.deepEqual(state, { profile: 'stable', rules: [{ host: 'one.example', mode: 'off' }] });

@@ -13,12 +13,13 @@ export function forceRelay(configuration: unknown) {
 export function installWebRTC({ win, patch }: Context) {
   const Native = win.RTCPeerConnection ?? win.webkitRTCPeerConnection;
   if (!Native) return false;
-  patch.wrapConstructor(Native, ['RTCPeerConnection', 'webkitRTCPeerConnection'], (target, args, newTarget) => {
+  const result = patch.wrapConstructor(Native, ['RTCPeerConnection', 'webkitRTCPeerConnection'], (target, args, newTarget) => {
     args[0] = forceRelay(args[0]);
     return Reflect.construct(target, args, newTarget);
   });
-  return patch.requireMethod(Native.prototype, 'setConfiguration', (target, receiver, args) => {
+  patch.requireMethod(Native.prototype, 'setConfiguration', (target, receiver, args) => {
     if (args.length) args[0] = forceRelay(args[0]);
     return Reflect.apply(target, receiver, args);
   });
+  return result;
 }

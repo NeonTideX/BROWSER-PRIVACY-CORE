@@ -22,7 +22,12 @@ function install(context: Context, proto?: WebGLRenderingContext | WebGL2Renderi
   if (profile.id !== 'hardened') return true;
   patch.requireMethod(proto, 'getExtension', (target, receiver, args) => {
     const ext = Reflect.apply(target, receiver, args);
-    if (ext && typeof ext === 'object' && 'UNMASKED_VENDOR_WEBGL' in ext && 'UNMASKED_RENDERER_WEBGL' in ext) return null;
+    if (!ext || typeof ext !== 'object') return ext;
+    if ('UNMASKED_VENDOR_WEBGL' in ext && 'UNMASKED_RENDERER_WEBGL' in ext) return null;
+    try {
+      const DebugInfo = Reflect.get(context.win, 'WebGLDebugRendererInfo');
+      if (typeof DebugInfo === 'function' && ext instanceof DebugInfo) return null;
+    } catch { /* Optional interface unavailable. Keep the native result. */ }
     return ext;
   });
   return patch.requireMethod(proto, 'getSupportedExtensions', (target, receiver, args) => {

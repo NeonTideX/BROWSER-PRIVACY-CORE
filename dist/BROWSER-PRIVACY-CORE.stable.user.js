@@ -40,8 +40,9 @@
       journal = changes;
       let committed = false;
       try {
-        committed = install2();
-        return committed;
+        const result = install2();
+        committed = Boolean(result);
+        return result;
       } finally {
         journal = parent;
         if (!committed) {
@@ -92,10 +93,24 @@
     }
     function wrapConstructor(original, names, construct) {
       const proxy = new win.Proxy(original, { construct });
+      const primary = names.find((name) => win[name] === original);
+      if (!primary) throw new win.Error("Missing constructor binding");
+      must(replace(win, primary, { value: proxy }), primary);
+      let result = true;
       for (const name of names) {
-        if (win[name] === original) must(replace(win, name, { value: proxy }), name);
+        if (name === primary) continue;
+        try {
+          if (win[name] === original && !replace(win, name, { value: proxy })) result = "constructor-locked";
+        } catch {
+          result = "constructor-locked";
+        }
       }
-      must(replace(original.prototype, "constructor", { value: proxy }), "prototype.constructor");
+      try {
+        if (!replace(original.prototype, "constructor", { value: proxy })) result = "constructor-locked";
+      } catch {
+        result = "constructor-locked";
+      }
+      return result;
     }
     return { replace, method, requireMethod, mapResult, getter, must, transaction, onRollback, wrapConstructor };
   }
@@ -138,7 +153,12 @@
     return (value ^ value >>> 16) >>> 0;
   }
   function getOrigin(win) {
-    return win.origin ?? win.location.origin;
+    try {
+      const origin = win.origin;
+      if (typeof origin === "string" && origin) return origin;
+    } catch {
+    }
+    return win.location.origin;
   }
   function getSeed(win, origin = getOrigin(win)) {
     let storage;
@@ -306,14 +326,20 @@
       if (!count) return;
       if (unchanged && !records.some((record) => record.removedNodes.length)) return;
       for (let index = 0; index < count; index++) {
-        const child = win[index];
-        if (child) install2(child);
+        try {
+          const child = win[index];
+          if (child) install2(child);
+        } catch {
+        }
       }
     }
     const onLoad = (event) => {
       if (!(event.target instanceof win.HTMLIFrameElement)) return;
-      const child = getWindow.call(event.target);
-      if (child) install2(child);
+      try {
+        const child = getWindow.call(event.target);
+        if (child) install2(child);
+      } catch {
+      }
     };
     const observer = new win.MutationObserver(refresh);
     observer.observe(document, { childList: true, subtree: true });
@@ -366,7 +392,13 @@
     if (profile.id !== "hardened") return true;
     patch.requireMethod(proto, "getExtension", (target, receiver, args) => {
       const ext = Reflect.apply(target, receiver, args);
-      if (ext && typeof ext === "object" && "UNMASKED_VENDOR_WEBGL" in ext && "UNMASKED_RENDERER_WEBGL" in ext) return null;
+      if (!ext || typeof ext !== "object") return ext;
+      if ("UNMASKED_VENDOR_WEBGL" in ext && "UNMASKED_RENDERER_WEBGL" in ext) return null;
+      try {
+        const DebugInfo = Reflect.get(context.win, "WebGLDebugRendererInfo");
+        if (typeof DebugInfo === "function" && ext instanceof DebugInfo) return null;
+      } catch {
+      }
       return ext;
     });
     return patch.requireMethod(proto, "getSupportedExtensions", (target, receiver, args) => {
@@ -405,9 +437,14 @@
       }
       for (const [key, enable] of entries) {
         try {
-          const active = context.patch.transaction(() => enable(context));
-          modules[key] = active ? "enabled" : "inactive";
-          if (!active) reasons[key] = "missing";
+          const result = context.patch.transaction(() => enable(context));
+          if (typeof result === "string") {
+            modules[key] = "partial";
+            reasons[key] = result;
+          } else {
+            modules[key] = result ? "enabled" : "inactive";
+            if (!result) reasons[key] = "missing";
+          }
         } catch (error) {
           modules[key] = "unavailable";
           reasons[key] = error instanceof RollbackError ? "rollback-failed" : "patch-failed";

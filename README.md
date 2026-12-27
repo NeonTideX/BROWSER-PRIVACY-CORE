@@ -9,6 +9,8 @@ Reduce the browser details exposed to websites. Use a Chromium extension with pe
 
 ## Install
 
+**Already on 2.1.0?** This release was corrected in place. Download the current ZIP, replace the files in the same folder and reload the extension, or manually reinstall your chosen userscript. The version number is unchanged, so automatic version checks may skip the fix. Reload affected tabs.
+
 Choose one format and disable other copies. The first active installation in a document wins.
 
 ### Chrome or Edge
@@ -65,7 +67,7 @@ Open its developer console and inspect the frozen status object.
 window[Symbol.for('BrowserPrivacyCore')]
 ```
 
-Each module reports `enabled`, `inactive` or `unavailable`. The `reasons` field distinguishes disabled policy, missing APIs, failed installation and incomplete rollback. The popup shows saved settings. The console reports the profile that started in the current document.
+Each module reports `enabled`, `partial`, `inactive` or `unavailable`. A `partial` WebRTC or offline audio module keeps the main entry point protected. A locked secondary constructor reference can still expose native behavior. Check `reasons` for `constructor-locked`, disabled policy, missing APIs, installation failures or incomplete rollback. The popup shows saved settings. The console reports the profile that started in the current document.
 
 For an interactive list of modules and local probes, run `npm run demo` in a checkout. Open the printed loopback address.
 

@@ -131,9 +131,15 @@
       else if (!matches(current, target)) updates.push(target);
     }
     const stale = existing.filter((item) => !desired.some((target) => target.id === item.id));
-    if (stale.length) await registry.unregisterContentScripts({ ids: stale.map((script2) => script2.id) });
+    if (!existing.length) return registry.registerContentScripts(desired);
+    const dormant = (item) => ({ ...item, excludeMatches: item.matches });
+    if (additions.length) {
+      await registry.registerContentScripts(additions.map(dormant));
+      updates.push(...additions);
+    }
+    for (const item of stale) updates.push(dormant(item));
     if (updates.length) await registry.updateContentScripts(updates);
-    if (additions.length) await registry.registerContentScripts(additions);
+    if (stale.length) await registry.unregisterContentScripts({ ids: stale.map((item) => item.id) });
   }
 
   // src/extension/worker.ts

@@ -365,6 +365,46 @@ try {
   check(rollback.independent, 'unrelated modules continue after rollback');
   await locked.close();
 
+  // Only the prototype references are locked. The global entry points and
+  // required methods remain writable, so the profile should retain protection.
+  const partial = await browser.newContext();
+  const partialPage = await partial.newPage();
+  await partialPage.goto(origin);
+  await partialPage.evaluate(() => {
+    for (const ctor of [window.RTCPeerConnection, window.OfflineAudioContext]) {
+      if (ctor) Object.defineProperty(ctor.prototype, 'constructor', { configurable: false, writable: false });
+    }
+  });
+  await partialPage.addScriptTag({ content: await readFile(join(root, 'dist/BROWSER-PRIVACY-CORE.hardened.user.js'), 'utf8') });
+  const retained = await partialPage.evaluate(async () => {
+    const { modules, reasons } = window[Symbol.for('BrowserPrivacyCore')];
+    const degraded = key => modules[key] === 'partial' && reasons[key] === 'constructor-locked';
+    let rtc = true;
+    if (window.RTCPeerConnection) {
+      const peer = new RTCPeerConnection({ iceTransportPolicy: 'all' });
+      try {
+        rtc = degraded('webrtc') && peer.getConfiguration().iceTransportPolicy === 'relay';
+        peer.setConfiguration({ iceTransportPolicy: 'all' });
+        rtc = rtc && peer.getConfiguration().iceTransportPolicy === 'relay';
+      } finally { peer.close(); }
+    }
+    const context = new OfflineAudioContext(1, 512, 44100);
+    const source = context.createConstantSource();
+    source.offset.value = 0.25;
+    source.connect(context.destination);
+    source.start();
+    context.dispatchEvent(new Event('complete'));
+    const completion = new Promise(resolve => context.oncomplete = event =>
+      resolve(event.renderedBuffer.getChannelData(0)[64]));
+    const buffer = await context.startRendering();
+    const sample = buffer.getChannelData(0)[64];
+    return { rtc, audio: degraded('offlineAudio') && sample !== 0.25 &&
+      Math.abs(sample - 0.25) < 2e-7 && sample === await completion };
+  });
+  check(retained.rtc, 'locked constructor reference keeps relay policy at creation and reconfiguration');
+  check(retained.audio, 'locked constructor reference keeps offline event and promise protection');
+  await partial.close();
+
   const legacy = await browser.newContext();
   const legacyPage = await legacy.newPage();
   await legacyPage.goto(origin);

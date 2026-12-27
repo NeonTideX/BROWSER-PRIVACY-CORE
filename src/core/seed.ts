@@ -17,7 +17,11 @@ export function mix32(value: number): number {
 
 export function getOrigin(win: Realm) {
   // The global origin accounts for inherited origins on about:blank and srcdoc.
-  return win.origin ?? win.location.origin;
+  try {
+    const origin = win.origin;
+    if (typeof origin === 'string' && origin) return origin;
+  } catch { /* A replaced global getter must not prevent module installation. */ }
+  return win.location.origin;
 }
 
 export function getSeed(win: Realm, origin = getOrigin(win)): number {

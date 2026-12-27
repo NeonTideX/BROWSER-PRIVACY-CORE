@@ -26,15 +26,19 @@ export function installFrames({ win, patch, install }: Context) {
     if (!count) return;
     if (unchanged && !records.some(record => record.removedNodes.length)) return;
     for (let index = 0; index < count; index++) {
-      const child = win[index];
-      if (child) install(child);
+      try {
+        const child = win[index];
+        if (child) install(child);
+      } catch { /* One discarded frame must not interrupt its siblings. */ }
     }
   }
 
   const onLoad = (event: Event) => {
     if (!(event.target instanceof win.HTMLIFrameElement)) return;
-    const child = getWindow.call(event.target);
-    if (child) install(child);
+    try {
+      const child = getWindow.call(event.target);
+      if (child) install(child);
+    } catch { /* The frame may have been discarded during load. */ }
   };
   const observer = new win.MutationObserver(refresh);
   observer.observe(document, { childList: true, subtree: true });

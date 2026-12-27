@@ -40,6 +40,7 @@ Run `window[Symbol.for('BrowserPrivacyCore')]` in the page console. Select the r
 | Diagnostic object is undefined | Host rules, browser site access, manager permissions, page injection, CSP and reload |
 | Unexpected profile | Disable duplicate versions, then reload |
 | A module reports `inactive` | It is disabled by the profile or not exposed by this browser |
+| A module reports `partial` | The primary WebRTC or offline audio entry point is protected. A locked constructor reference may still use native behavior. Check for conflicting extensions. |
 | A module reports `unavailable` | Another extension may have locked the prototype, or the browser differs; report a minimal reproduction |
 | Calls stop connecting | Try Stable or exclude the site; Hardened forces relay-only WebRTC |
 | Image exports differ | Protected exports intentionally change selected opaque RGB bits; use an exclusion for exact-pixel workflows |

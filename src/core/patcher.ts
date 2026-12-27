@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { Realm } from './types.ts';
+import type { InstallResult, Realm } from './types.ts';
 
 export type Hook = (target: (...args: unknown[]) => unknown, receiver: unknown, args: unknown[]) => unknown;
 type Undo = () => void;
@@ -9,15 +9,16 @@ export class RollbackError extends Error {}
 export function createPatcher(win: Realm) {
   let journal: Undo[] | undefined;
 
-  function transaction(install: () => boolean): boolean {
+  function transaction(install: () => InstallResult): InstallResult {
     const parent = journal;
     const changes = parent ?? [];
     const checkpoint = changes.length;
     journal = changes;
     let committed = false;
     try {
-      committed = install();
-      return committed;
+      const result = install();
+      committed = Boolean(result);
+      return result;
     } finally {
       journal = parent;
       if (!committed) {
@@ -75,12 +76,25 @@ export function createPatcher(win: Realm) {
 
   function wrapConstructor<T extends new (...args: never[]) => object>(
     original: T, names: readonly (keyof Realm & string)[], construct: NonNullable<ProxyHandler<T>['construct']>,
-  ) {
+  ): InstallResult {
     const proxy = new win.Proxy(original, { construct });
+    const primary = names.find(name => win[name] === original);
+    if (!primary) throw new win.Error('Missing constructor binding');
+    must(replace(win, primary, { value: proxy }), primary);
+
+    // Keep the main entry point usable when only a secondary reference is locked.
+    // All successful changes still belong to the enclosing module transaction.
+    let result: InstallResult = true;
     for (const name of names) {
-      if (win[name] === original) must(replace(win, name, { value: proxy }), name);
+      if (name === primary) continue;
+      try {
+        if (win[name] === original && !replace(win, name, { value: proxy })) result = 'constructor-locked';
+      } catch { result = 'constructor-locked'; }
     }
-    must(replace(original.prototype, 'constructor', { value: proxy }), 'prototype.constructor');
+    try {
+      if (!replace(original.prototype, 'constructor', { value: proxy })) result = 'constructor-locked';
+    } catch { result = 'constructor-locked'; }
+    return result;
   }
 
   return { replace, method, requireMethod, mapResult, getter, must, transaction, onRollback, wrapConstructor };

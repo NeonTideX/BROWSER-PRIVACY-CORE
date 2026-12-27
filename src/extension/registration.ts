@@ -56,9 +56,15 @@ export async function reconcile(registry: Registry, settings: Settings) {
     else if (!matches(current, target)) updates.push(target);
   }
   const stale = existing.filter(item => !desired.some(target => target.id === item.id));
-  // Remove obsolete matches before broadening the default. Change both existing
-  // scripts in one API call to keep the effective match sets disjoint.
-  if (stale.length) await registry.unregisterContentScripts({ ids: stale.map(script => script.id) });
+  // Stage new scripts with all their matches excluded. Switch both effective
+  // match sets in one update so no host loses its profile between API calls.
+  if (!existing.length) return registry.registerContentScripts(desired);
+  const dormant = (item: Script): Script => ({ ...item, excludeMatches: item.matches });
+  if (additions.length) {
+    await registry.registerContentScripts(additions.map(dormant));
+    updates.push(...additions);
+  }
+  for (const item of stale) updates.push(dormant(item));
   if (updates.length) await registry.updateContentScripts(updates);
-  if (additions.length) await registry.registerContentScripts(additions);
+  if (stale.length) await registry.unregisterContentScripts({ ids: stale.map(item => item.id) });
 }

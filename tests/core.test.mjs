@@ -8,11 +8,55 @@ import { perturbPixels } from '../src/core/pixels.ts';
 import { createPatcher } from '../src/core/patcher.ts';
 import { quantizeHardware } from '../src/modules/navigator.ts';
 import { forceRelay } from '../src/modules/webrtc.ts';
+import { installWebGL } from '../src/modules/webgl.ts';
 import * as profiles from '../src/profiles.ts';
 
 function image(width = 256, height = 128) {
   return { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
 }
+
+test('locked secondary constructors preserve the primary binding and required failures still unwind it', () => {
+  class Native {}
+  const win = { Proxy, Error, Native };
+  Object.defineProperty(win, 'alias', { value: Native });
+  const patch = createPatcher(win);
+  const wrap = () => patch.wrapConstructor(Native, ['Native', 'alias'], Reflect.construct);
+  assert.throws(() => patch.transaction(() => {
+    assert.equal(wrap(), 'constructor-locked');
+    patch.requireMethod(Native.prototype, 'missing', () => {});
+  }), /missing/);
+  assert.equal(win.Native, Native);
+  assert.equal(Native.prototype.constructor, Native);
+  assert.equal(patch.transaction(wrap), 'constructor-locked');
+  assert.notEqual(win.Native, Native);
+  assert.equal(win.alias, Native);
+  assert.equal(Native.prototype.constructor, win.Native);
+});
+
+test('Hardened recognizes both debug extension shapes and leaves other extensions intact', () => {
+  class Debug {}
+  class GL {
+    getParameter() { return 'native'; }
+    getSupportedExtensions() { return []; }
+    getExtension() { return this.extension; }
+  }
+  const win = { Proxy, Error, WebGLRenderingContext: GL, WebGLDebugRendererInfo: Debug };
+  const patch = createPatcher(win);
+  patch.transaction(() => installWebGL({ win, patch, profile: profiles.hardened }));
+  const gl = new GL();
+  gl.extension = new Debug();
+  assert.equal(gl.getExtension(), null);
+  gl.extension = { UNMASKED_VENDOR_WEBGL: 1, UNMASKED_RENDERER_WEBGL: 2 };
+  assert.equal(gl.getExtension(), null);
+  gl.extension = {};
+  assert.equal(gl.getExtension(), gl.extension);
+});
+
+test('an unavailable global origin getter falls back to the document location', () => {
+  const win = { get origin() { throw Error('unavailable'); }, location: { origin: 'https://local.example' },
+    sessionStorage: { getItem: () => 'a'.repeat(32) } };
+  assert.equal(createSeedStore()(win)(), hash32('a'.repeat(32) + '|https://local.example'));
+});
 
 test('hashes are deterministic unsigned values', () => {
   assert.equal(hash32('hello'), 0x4f9f2cab);

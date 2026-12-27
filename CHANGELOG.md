@@ -4,6 +4,12 @@
 
 ## [2.1.0] - 2026-12-27
 
+### In-place correction
+
+- Preserve Hardened WebRTC and offline audio hooks when a secondary constructor reference is locked. Report partial coverage and keep rollback for required method failures.
+- Restore WebGL debug interface detection and audio completion handling. Isolate frame access errors and fall back to the document location when the global origin getter fails.
+- Stage browser registrations so the default and override match sets change together. Refresh the existing tag and distribution files under the same version.
+
 ### Extension
 
 - Pin Stable or Hardened to individual hosts, pause a host or follow the global default. Search and edit rules from the popup. Existing 2.0 pauses migrate locally.
