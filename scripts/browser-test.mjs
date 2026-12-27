@@ -66,6 +66,7 @@ try {
         webdriver: navigator.webdriver,
         rtc: window.RTCPeerConnection,
         cores: navigator.hardwareConcurrency,
+        offscreenExport: window.OffscreenCanvas?.prototype.convertToBlob,
         offscreenRead: window.OffscreenCanvas
           ? Object.getPrototypeOf(new OffscreenCanvas(1, 1).getContext('2d')).getImageData : undefined,
       };
@@ -175,10 +176,18 @@ try {
         const decodedContext = decoded.getContext('2d'); decodedContext.drawImage(bitmap, 0, 0); bitmap.close();
         const exportedPixels = __native.read.call(decodedContext, 0, 0, 256, 128).data;
         const directRead = context.getImageData(0, 0, 256, 128).data;
-        const expectedWebGL = Boolean(new OffscreenCanvas(2, 2).getContext('webgl'));
+        // An unbound surface may reject export. Compare with this engine's own
+        // result and ensure the hook did not bind a context on the source.
+        async function unboundResult(method, canvas) {
+          try { return (await Reflect.apply(method, canvas, [])).type; }
+          catch (error) { return error.name; }
+        }
+        const reference = new OffscreenCanvas(2, 2);
         const unbound = new OffscreenCanvas(2, 2);
-        await unbound.convertToBlob();
-        offscreen = equal(first, second) && equal(before, after) && Boolean(unbound.getContext('webgl')) === expectedWebGL &&
+        const nativeResult = await unboundResult(__native.offscreenExport, reference);
+        const actualResult = await unboundResult(unbound.convertToBlob, unbound);
+        offscreen = equal(first, second) && equal(before, after) && actualResult === nativeResult &&
+          Boolean(unbound.getContext('webgl')) === Boolean(reference.getContext('webgl')) &&
           !equal(exportedPixels, before) && exportedPixels.every((value, index) => Math.abs(value - before[index]) <= 1) &&
           equal(directRead, profile === 'hardened' ? exportedPixels : before);
       }
