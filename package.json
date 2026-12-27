@@ -1,7 +1,7 @@
 {
   "name": "browser-privacy-core",
-  "version": "2.0.0",
-  "description": "A local Chromium privacy extension and two standalone userscripts built from a shared TypeScript core.",
+  "version": "2.1.0",
+  "description": "Local browser privacy controls for Chromium and userscript managers with Stable and Hardened profiles.",
   "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:check": "node scripts/build.mjs --check",
-    "test": "node --test tests/core.test.mjs tests/build.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/build.test.mjs tests/settings.test.mjs",
     "test:browser": "node scripts/browser-test.mjs",
     "check": "npm run typecheck && npm test",
     "verify": "npm run check && npm run test:extension && npm run test:browser",
@@ -27,5 +27,6 @@
     "fflate": "0.8.2",
     "playwright": "1.65.1",
     "typescript": "7.1.2"
-  }
+  },
+  "repository": "https://github.com/NeonTideX/BROWSER-PRIVACY-CORE"
 }

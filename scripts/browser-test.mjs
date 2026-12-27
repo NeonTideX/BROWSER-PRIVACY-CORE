@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { root } from './build.mjs';
+import { root } from './lib/project.mjs';
 
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 
@@ -345,6 +345,9 @@ try {
       rtcConstructor: window.RTCPeerConnection?.prototype.constructor };
     Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', { configurable: false, writable: false });
     if (window.RTCPeerConnection) Object.defineProperty(RTCPeerConnection.prototype, 'setConfiguration', { configurable: false, writable: false });
+    if (Object.hasOwn(Navigator.prototype, 'deviceMemory')) {
+      Object.defineProperty(Navigator.prototype, 'deviceMemory', { configurable: false });
+    }
   });
   await lockedPage.addScriptTag({ content: await readFile(join(root, 'dist/BROWSER-PRIVACY-CORE.hardened.user.js'), 'utf8') });
   const rollback = await lockedPage.evaluate(() => ({
@@ -352,9 +355,13 @@ try {
     rtc: !__locked.rtc || window[Symbol.for('BrowserPrivacyCore')].modules.webrtc === 'unavailable' &&
       window.RTCPeerConnection === __locked.rtc && RTCPeerConnection.prototype.constructor === __locked.rtcConstructor,
     independent: window[Symbol.for('BrowserPrivacyCore')].modules.navigator === 'enabled',
+    reason: window[Symbol.for('BrowserPrivacyCore')].reasons.canvas === 'patch-failed',
+    memory: !Object.hasOwn(Navigator.prototype, 'deviceMemory') ||
+      window[Symbol.for('BrowserPrivacyCore')].modules.deviceMemory === 'unavailable',
   }));
   check(rollback.canvas, 'locked canvas API rolls back earlier export patches');
   check(rollback.rtc, 'locked RTC reconfiguration rolls back constructor patches');
+  check(rollback.reason && rollback.memory, 'failure reasons and independent memory lock');
   check(rollback.independent, 'unrelated modules continue after rollback');
   await locked.close();
 
@@ -376,7 +383,7 @@ try {
   await diagnosticPage.getByRole('button', { name: 'Run local probes' }).click();
   await diagnosticPage.waitForFunction(() => document.getElementById('results').textContent.includes('webRTCPolicy'));
   const diagnosticResults = JSON.parse(await diagnosticPage.locator('#results').innerText());
-  check(diagnosticResults.canvasRepeatable && diagnosticResults.webRTCPolicy === 'relay' && !diagnosticResults.error,
+  check(diagnosticResults.canvasRepeatable && diagnosticResults.webRTCPolicy === 'relay' && !Object.keys(diagnosticResults).some(key => key.endsWith('Error')),
     'diagnostic page runs its interactive local probes');
   check((await diagnosticPage.locator('#status').innerText()).includes('HARDENED'), 'diagnostic page identifies installed profile');
   await diagnosticContext.close();

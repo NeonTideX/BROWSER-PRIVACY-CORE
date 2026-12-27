@@ -17,8 +17,8 @@ export function installWebRTC({ win, patch }: Context) {
     args[0] = forceRelay(args[0]);
     return Reflect.construct(target, args, newTarget);
   });
-  return patch.must(patch.method(Native.prototype, 'setConfiguration', (target, receiver, args) => {
+  return patch.requireMethod(Native.prototype, 'setConfiguration', (target, receiver, args) => {
     if (args.length) args[0] = forceRelay(args[0]);
     return Reflect.apply(target, receiver, args);
-  }), 'RTCPeerConnection.setConfiguration');
+  });
 }

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { hash32, mix32, getSeed, createSeedStore } from '../src/core/seed.ts';
+import { forEachTile, maxTilePixels } from '../src/core/tiles.ts';
 import { perturbPixels } from '../src/core/pixels.ts';
 import { createPatcher } from '../src/core/patcher.ts';
 import { quantizeHardware } from '../src/modules/navigator.ts';
@@ -216,4 +217,21 @@ test('seed acquisition is lazy and denied storage shares a fallback only for kno
   assert.equal(random, 1);
   win.origin = 'null';
   assert.notEqual(make(win)(), make(win)());
+});
+
+test('tiled masks match one full read across vertical and horizontal tile boundaries', () => {
+  for (const [width, height] of [[1001, 551], [maxTilePixels + 11, 2]]) {
+    const full = image(width, height);
+    perturbPixels(full, 17, 128, width, height);
+    const joined = new Uint8ClampedArray(full.data.length);
+    forEachTile(width, height, (x, y, w, h) => {
+      assert.ok(w * h <= maxTilePixels);
+      const tile = image(w, h);
+      perturbPixels(tile, 17, 128, width, height, x, y);
+      for (let i = 0; i < h; i++) {
+        joined.set(tile.data.subarray(4 * i * w, 4 * (i + 1) * w), 4 * ((y + i) * width + x));
+      }
+    });
+    assert.deepEqual(joined, full.data);
+  }
 });

@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join, basename } from 'node:path';
-import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { join, basename } from 'node:path';
 import { Script } from 'node:vm';
 import { build as bundle } from 'esbuild';
-import { zipSync } from 'fflate';
+import { archive, checksums, verify, writeOutputs } from './lib/artifacts.mjs';
+import { root, profiles, extensionName, userscriptName, metadata, readText } from './lib/project.mjs';
 
-export const root = fileURLToPath(new URL('../', import.meta.url));
-const repository = 'NeonTideX/BROWSER-PRIVACY-CORE';
 const extension = 'src/extension';
-const profiles = ['stable', 'hardened'];
+const dist = join(root, 'dist');
 
 async function compile(version) {
   const { outputFiles } = await bundle({
@@ -34,17 +32,17 @@ async function compile(version) {
   }));
 }
 
-function userscript(source, id, filename, { version, license }) {
+function userscript(source, id, filename, { version, license, repository, slug }) {
   const name = id === 'stable' ? 'Stable' : 'Hardened';
-  const downloadURL = `https://raw.githubusercontent.com/${repository}/main/dist/${filename}`;
+  const downloadURL = `https://raw.githubusercontent.com/${slug}/main/dist/${filename}`;
   const description = id === 'stable'
     ? 'Compatibility-first canvas and hardware privacy.'
     : 'Stronger readback privacy, reduced entropy, and relay-only WebRTC.';
   return `// ==UserScript==
 // @name         BROWSER PRIVACY CORE - ${name}
 // @namespace    urn:browser-privacy-core:v1
-// @homepageURL  https://github.com/${repository}
-// @supportURL   https://github.com/${repository}/issues
+// @homepageURL  ${repository}
+// @supportURL   ${repository}/issues
 // @downloadURL  ${downloadURL}
 // @updateURL    ${downloadURL}
 // @version      ${version}
@@ -60,71 +58,42 @@ function userscript(source, id, filename, { version, license }) {
 ${source}`;
 }
 
+async function extensionFiles(version) {
+  const files = await compile(version);
+  const manifest = JSON.parse(await readText(`${extension}/manifest.json`));
+  manifest.version = version;
+  manifest.action.default_icon = manifest.icons;
+  files.set('manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+  for (const file of ['popup.html', 'popup.css', ...Object.values(manifest.icons)]) {
+    files.set(file, await readFile(join(root, extension, file)));
+  }
+  return files;
+}
+
 export async function outputs() {
-  const read = path => readFile(join(root, path), 'utf8');
-  const pkg = JSON.parse(await read('package.json'));
-  const scripts = await compile(pkg.version);
+  const pkg = await metadata();
+  const files = await extensionFiles(pkg.version);
   const output = new Map();
   for (const id of profiles) {
-    const filename = `BROWSER-PRIVACY-CORE.${id}.user.js`;
-    const body = userscript(scripts.get(`${id}.js`), id, filename, pkg);
+    const filename = userscriptName(id);
+    const body = userscript(files.get(`${id}.js`), id, filename, pkg);
     new Script(body, { filename });
     output.set(filename, body);
   }
-
-  const manifest = JSON.parse(await read(`${extension}/manifest.json`));
-  manifest.version = pkg.version;
-  manifest.action.default_icon = manifest.icons;
-  output.set('chromium/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
-  for (const file of ['popup.html', 'popup.css']) output.set(`chromium/${file}`, await read(`${extension}/${file}`));
-  for (const file of Object.values(manifest.icons)) {
-    output.set(`chromium/${file}`, await readFile(join(root, extension, file)));
-  }
-  for (const [file, body] of scripts) output.set(`chromium/${file}`, body);
-
-  // ZIP uses local calendar fields. Fix those fields and the file order across machines.
-  const entries = [...output.keys()].filter(name => name.startsWith('chromium/')).sort();
-  const archive = Object.fromEntries(entries.map(name => [basename(name), Buffer.from(output.get(name))]));
-  const zip = zipSync(archive, { level: 9, mtime: new Date(2000, 0, 1) });
-  output.set('BROWSER-PRIVACY-CORE.chromium.zip', Buffer.from(zip));
-
-  const checksums = [...output.keys()].sort().map(name =>
-    `${createHash('sha256').update(output.get(name)).digest('hex')}  ${name}`).join('\n') + '\n';
-  output.set('SHA256SUMS', checksums);
+  for (const [name, body] of files) output.set(`chromium/${name}`, body);
+  output.set(extensionName, archive(files));
+  output.set('SHA256SUMS', checksums(output));
   return output;
-}
-
-async function checkFiles(output) {
-  const files = await readdir(join(root, 'dist/chromium'));
-  for (const file of files) {
-    if (!output.has(`chromium/${file}`)) throw new Error(`Unexpected extension file: ${file}`);
-  }
-  for (const [name, body] of output) {
-    const existing = await readFile(join(root, 'dist', name)).catch(() => null);
-    if (!existing?.equals(Buffer.from(body))) throw new Error(`Stale output: dist/${name}. Run npm run build.`);
-  }
 }
 
 export async function checkedOutputs() {
   const output = await outputs();
-  await checkFiles(output);
+  await verify(dist, output);
   return output;
 }
 
-export async function writeOutputs(directory, output) {
-  for (const [name, body] of output) {
-    const path = join(directory, name);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, body);
-  }
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.includes('--check')) {
-    await checkedOutputs();
-    console.log('Generated artifacts match source.');
-  } else {
-    await writeOutputs(join(root, 'dist'), await outputs());
-    console.log('Built the Chromium extension, both userscripts and SHA-256 checksums.');
-  }
+  const check = process.argv.includes('--check');
+  await (check ? verify : writeOutputs)(dist, await outputs());
+  console.log(check ? 'Generated artifacts match source.' : 'Built and verified all distributions.');
 }

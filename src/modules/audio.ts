@@ -24,14 +24,11 @@ export function installAudio({ win, seed, patch }: Context) {
     return buffer;
   }
 
-  patch.must(patch.method(Native.prototype, 'startRendering', (target, receiver, args) => {
-    const pending = Reflect.apply(target, receiver, args) as Promise<AudioBuffer>;
-    return pending.then(protect);
-  }), 'OfflineAudioContext.startRendering');
+  patch.mapResult(Native.prototype, 'startRendering', protect);
   patch.wrapConstructor(Native, ['OfflineAudioContext', 'webkitOfflineAudioContext'], (target, args, newTarget) => {
     const context = Reflect.construct(target, args, newTarget) as OfflineAudioContext;
     // Register before page listeners. Promise and completion event share the buffer.
-    context.addEventListener('complete', event => protect(event.renderedBuffer), { capture: true });
+    context.addEventListener('complete', event => protect(event.renderedBuffer), { capture: true, once: true });
     return context;
   });
   return true;

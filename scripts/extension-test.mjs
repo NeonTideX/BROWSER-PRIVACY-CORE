@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { root } from './build.mjs';
+import { root } from './lib/project.mjs';
 
 const directory = join(root, 'dist', 'chromium');
 const server = createServer((_, response) => {
@@ -54,14 +54,32 @@ try {
   }
   await check('stable');
   if (process.env.POPUP_PREVIEW) await popup.locator('body').screenshot({ path: process.env.POPUP_PREVIEW });
-  await popup.locator('#hardened').check();
+  const globalProfile = popup.locator('#profile');
+  const pin = value => popup.locator(`input[name=mode][value="${value}"]`).check();
+  await globalProfile.selectOption('hardened');
   await check('hardened');
-  await popup.locator('#toggle').uncheck();
+  await pin('stable');
+  await check('stable');
+  await globalProfile.selectOption('stable');
+  await popup.waitForSelector('fieldset:enabled');
+  await globalProfile.selectOption('hardened');
+  await check('stable');
+  await pin('off');
   await check('off');
-  await popup.locator('summary').click();
-  await popup.getByRole('button', { name: 'Resume on 127.0.0.1' }).click();
+  await popup.locator('#manage').click();
+  await popup.locator('#query').fill('EXAMPLE.org');
+  await popup.locator('#new-mode').selectOption('stable');
+  await popup.getByRole('button', { name: 'Save rule' }).click();
+  await popup.waitForSelector('fieldset:enabled');
+  assert.equal(await popup.locator('#rules li').count(), 2);
+  if (process.env.POPUP_PREVIEW) {
+    await popup.locator('body').screenshot({ path: process.env.POPUP_PREVIEW.replace('.png', '-rules.png') });
+  }
+  await popup.getByRole('button', { name: 'Remove rule for 127.0.0.1' }).click();
   await check('hardened');
-  console.log(`Chromium engine ${context.browser().version()} passed Stable, Hardened, pause and resume.`);
+  await popup.locator('#back').click();
+  assert.ok(await popup.locator('input[value=default]').isChecked());
+  console.log(`Chromium engine ${context.browser().version()} passed profiles, pins, pauses and rule editing.`);
 } finally {
   await context?.close();
   await new Promise(resolve => server.close(resolve));

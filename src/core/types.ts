@@ -17,4 +17,8 @@ export interface Context {
 
 export type Installer = (context: Context) => boolean;
 export type State = 'enabled' | 'inactive' | 'unavailable';
-export type Extra = 'battery' | 'clientHints' | 'mediaDevices' | 'webrtc' | 'offlineAudio' | 'canvasReadback';
+export const restricted = [
+  'battery', 'clientHints', 'mediaDevices', 'webrtc', 'offlineAudio', 'canvasReadback', 'offscreenReadback',
+] as const;
+export type Restricted = Record<typeof restricted[number], Installer>;
+export type Reason = 'disabled' | 'missing' | 'patch-failed' | 'rollback-failed';

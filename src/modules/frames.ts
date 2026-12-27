@@ -4,15 +4,8 @@ import type { Context } from '../core/types.ts';
 export function installFrames({ win, patch, install }: Context) {
   const { document } = win;
   const proto = win.HTMLIFrameElement?.prototype;
-  const nativeWindow = proto && Object.getOwnPropertyDescriptor(proto, 'contentWindow')?.get;
-  if (!nativeWindow || !win.MutationObserver) return false;
-
-  function visit(frame: HTMLIFrameElement) {
-    try {
-      const child = nativeWindow!.call(frame);
-      if (child) install(child);
-    } catch { /* Discarded or inaccessible frame. */ }
-  }
+  const getWindow = proto && Object.getOwnPropertyDescriptor(proto, 'contentWindow')?.get;
+  if (!getWindow || !win.MutationObserver) return false;
 
   patch.must(patch.getter<Window | null>(proto, 'contentWindow', child => {
     if (child) install(child);
@@ -23,27 +16,31 @@ export function installFrames({ win, patch, install }: Context) {
     return child;
   }), 'iframe.contentDocument');
 
-  const observer = new win.MutationObserver(records => {
-    if (!win.length) return;
-    const frames = new Set<HTMLIFrameElement>();
-    for (const record of records) {
-      for (const node of record.addedNodes) {
-        if (!(node instanceof win.Element) || !node.isConnected) continue;
-        if (node instanceof win.HTMLIFrameElement) frames.add(node);
-        else if (node.childElementCount) {
-          for (const frame of node.querySelectorAll('iframe')) frames.add(frame);
-        }
-      }
+  // Inspect the window's direct child contexts, regardless of DOM subtree size.
+  // Getter and load paths cover navigation where the child count stays constant.
+  let previous = 0;
+  function refresh(records: MutationRecord[]) {
+    const count = win.length;
+    const unchanged = count === previous;
+    previous = count;
+    if (!count) return;
+    if (unchanged && !records.some(record => record.removedNodes.length)) return;
+    for (let index = 0; index < count; index++) {
+      const child = win[index];
+      if (child) install(child);
     }
-    frames.forEach(visit);
-  });
+  }
+
   const onLoad = (event: Event) => {
-    if (event.target instanceof win.HTMLIFrameElement) visit(event.target);
+    if (!(event.target instanceof win.HTMLIFrameElement)) return;
+    const child = getWindow.call(event.target);
+    if (child) install(child);
   };
+  const observer = new win.MutationObserver(refresh);
   observer.observe(document, { childList: true, subtree: true });
   patch.onRollback(() => observer.disconnect());
   document.addEventListener('load', onLoad, true);
   patch.onRollback(() => document.removeEventListener('load', onLoad, true));
-  if (win.length) document.querySelectorAll('iframe').forEach(visit);
+  refresh([]);
   return true;
 }

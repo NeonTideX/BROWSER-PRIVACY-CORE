@@ -11,44 +11,66 @@
     } catch {
     }
   }
+  function parseHost(input) {
+    const name = input.trim();
+    if (!name || /[\s/*@?#%\\]/u.test(name) || name.includes(":") && !/^\[[a-f\d:.]+\]$/i.test(name)) return;
+    return hostname(`https://${name}/`);
+  }
 
   // src/extension/popup.ts
+  var byId = (id) => document.getElementById(id);
   var controls = document.querySelector("fieldset");
-  var stable = document.querySelector("#stable");
-  var hardened = document.querySelector("#hardened");
-  var toggle = document.querySelector("#toggle");
-  var list = document.querySelector("#hosts");
-  var reload = document.querySelector("#reload");
-  var status = document.querySelector("#notice");
+  var choices = document.querySelectorAll("input[name=mode]");
+  var profile = byId("profile");
+  var query = byId("query");
+  var modeSelect = byId("new-mode");
+  var reload = byId("reload");
+  var label = { stable: "Stable", hardened: "Hardened", off: "Paused" };
   var host;
   var tabId;
   var settings;
   function notice(message, error = false) {
-    status.textContent = message;
-    status.classList.toggle("error", error);
+    byId("notice").textContent = message;
+    byId("notice").classList.toggle("error", error);
+  }
+  function showRules() {
+    if (!settings || byId("editor").hidden) return;
+    const filter = query.value.trim().toLowerCase();
+    const rows = document.createDocumentFragment();
+    for (const rule of settings.rules) {
+      if (!rule.host.includes(filter)) continue;
+      const row = document.createElement("li");
+      const name = document.createElement("bdi");
+      name.textContent = rule.host;
+      const select = modeSelect.cloneNode(true);
+      select.removeAttribute("id");
+      select.setAttribute("aria-label", `Profile for ${rule.host}`);
+      select.value = rule.mode;
+      select.addEventListener("change", () => send({ action: "rule", host: rule.host, mode: select.value }));
+      const remove = document.createElement("button");
+      remove.setAttribute("aria-label", `Remove rule for ${rule.host}`);
+      remove.textContent = "×";
+      remove.addEventListener("click", () => send({ action: "rule", host: rule.host, mode: "default" }));
+      row.append(name, select, remove);
+      rows.append(row);
+    }
+    byId("empty").hidden = !!rows.childElementCount;
+    byId("empty").textContent = filter ? "No matching rules." : "No saved rules.";
+    byId("rules").replaceChildren(rows);
   }
   function render(value) {
-    stable.checked = value.profile === "stable";
-    hardened.checked = !stable.checked;
-    document.querySelector("#description").textContent = stable.checked ? "Masks canvas exports and GPU details. Keeps calls and offline audio unchanged." : "Also restricts readback, device data and offline audio. Calls need a TURN relay.";
-    toggle.disabled = !host;
-    toggle.checked = !!host && !value.excluded.includes(host);
-    document.querySelector("#site").textContent = host ?? "Site controls unavailable";
-    document.querySelector("#scope").textContent = !host ? "Open an HTTP or HTTPS page" : toggle.checked ? "Enabled on this host" : "Paused on this host";
-    document.querySelector("#count").textContent = String(value.excluded.length);
-    document.querySelector("details").hidden = !value.excluded.length;
-    list.replaceChildren();
-    for (const name of value.excluded) {
-      const row = document.createElement("li");
-      const label = document.createElement("bdi");
-      label.textContent = name;
-      const button = document.createElement("button");
-      button.textContent = "Resume";
-      button.setAttribute("aria-label", `Resume on ${name}`);
-      button.addEventListener("click", () => send({ action: "host", host: name, enabled: true }));
-      row.append(label, button);
-      list.append(row);
-    }
+    profile.value = value.profile;
+    const choice = value.rules.find((rule) => rule.host === host)?.mode ?? "default";
+    const effective = choice === "default" ? value.profile : choice;
+    byId("site").textContent = host ?? "Site controls unavailable";
+    byId("scope").textContent = host ? "THIS HOST" : "OPEN AN HTTP OR HTTPS PAGE";
+    byId("effective").textContent = host ? `Next load · ${label[effective]}` : "";
+    byId("effective").classList.toggle("paused", effective === "off");
+    byId("choices").hidden = !host;
+    for (const radio of choices) radio.checked = radio.value === choice;
+    byId("count").textContent = String(value.rules.length);
+    byId("description").textContent = value.profile === "stable" ? "Masks canvas exports and GPU details. Keeps calls and offline audio unchanged." : "Also restricts readback, device data and offline audio. Calls need a TURN relay.";
+    showRules();
   }
   async function send(command) {
     controls.disabled = true;
@@ -58,20 +80,42 @@
       settings = result.settings;
       render(settings);
       notice(command.action === "read" ? "Changes apply on the next page load." : "Saved locally. Reload affected tabs.");
+      return true;
     } catch {
       if (settings) render(settings);
       notice("Could not apply settings. Reopen this panel to retry.", true);
+      return false;
     } finally {
       controls.disabled = !settings;
     }
   }
-  stable.addEventListener("change", () => send({ action: "profile", profile: "stable" }));
-  hardened.addEventListener("change", () => send({ action: "profile", profile: "hardened" }));
-  toggle.addEventListener("change", () => {
-    if (host) void send({ action: "host", host, enabled: toggle.checked });
-  });
-  reload.addEventListener("click", async () => {
-    if (!tabId || !host) return;
+  function edit(open) {
+    byId("dashboard").hidden = open;
+    byId("editor").hidden = !open;
+    query.value = "";
+    showRules();
+    (open ? query : byId("manage")).focus();
+  }
+  byId("manage").onclick = () => edit(true);
+  byId("back").onclick = () => edit(false);
+  query.oninput = showRules;
+  byId("add").onsubmit = async (event) => {
+    event.preventDefault();
+    const name = parseHost(query.value);
+    if (!name) return notice("Enter a hostname without a scheme, port or path.", true);
+    if (await send({ action: "rule", host: name, mode: modeSelect.value })) {
+      query.value = "";
+      showRules();
+    }
+  };
+  profile.onchange = () => {
+    void send({ action: "profile", profile: profile.value });
+  };
+  for (const radio of choices) radio.onchange = () => {
+    if (host) void send({ action: "rule", host, mode: radio.value });
+  };
+  reload.onclick = async () => {
+    if (tabId === void 0 || !host) return;
     try {
       const tab = await chrome.tabs.get(tabId);
       if (hostname(tab.url) !== host) throw new Error();
@@ -80,9 +124,9 @@
     } catch {
       notice("Tab changed. Reopen this panel.", true);
     }
-  });
+  };
   async function start() {
-    document.querySelector("#version").textContent = chrome.runtime.getManifest().version;
+    byId("version").textContent = chrome.runtime.getManifest().version;
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
     tabId = tab?.id;
     host = hostname(tab?.url);

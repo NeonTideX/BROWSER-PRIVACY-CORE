@@ -6,7 +6,7 @@ Reduce information exposed by selected browser APIs to ordinary page scripts whi
 
 ## Extension permissions and local data
 
-The unpacked Chromium extension requests HTTP/HTTPS host access and scripting permission. This allows its local code to run in matching page contexts, including frames. Review code and permissions before loading an unpacked build. The popup queries the active tab to display its hostname. The extension stores only a global profile and paused hostnames in local extension storage. The browser also retains the content script registration with its exclusion patterns. These hostnames can reveal sites you use to someone with access to your browser profile. Resume a host to remove its exclusion.
+The unpacked Chromium extension requests HTTP/HTTPS host access and scripting permission. This allows its local code to run in matching page contexts, including frames. Review code and permissions before loading an unpacked build. The popup queries the active tab to display its hostname. The extension stores only a global profile and explicit hostname rules in local extension storage. The browser also retains script registrations with their match and exclusion patterns. These hostnames can reveal sites you use to someone with access to your browser profile. Choose Default or delete a host rule to remove the stored exception.
 
 A paused hostname does not pause other hosts embedded in that page. Page code can inspect the diagnostic marker and session storage. The core does not forward these to the extension worker. No telemetry or remote configuration is requested.
 
@@ -25,7 +25,7 @@ A paused hostname does not pause other hosts embedded in that page. Page code ca
 
 Stable protects HTML canvas `toDataURL`/`toBlob` and main-realm OffscreenCanvas `convertToBlob`; direct 2D readback remains original. Hardened additionally protects 2D `getImageData`, including cropping, negative extents, and native coordinate conversion. Only ordinary `Uint8ClampedArray` image data with fully opaque pixels is perturbed. Transparent and semitransparent pixels and float formats remain native.
 
-The implementation uses native copies, which can introduce color-space conversion. Cross-interface equality is tested on lossless opaque sRGB PNG surfaces, not promised for wide gamut, HDR, JPEG, WebP, alpha-heavy content, antialiasing at edges, or all hardware paths. WebGL exports may also depend on drawing-buffer preservation.
+Export readback is split into tiles of at most 1 MiB of RGBA8 data each. The snapshot, source and encoded result still consume memory. The implementation uses native copies, which can introduce color-space conversion. Cross-interface equality is tested on lossless opaque sRGB PNG surfaces, not promised for wide gamut, HDR, JPEG, WebP, alpha-heavy content, antialiasing at edges, or all hardware paths. WebGL exports may also depend on drawing-buffer preservation.
 
 Stable skips export snapshots above 4,194,304 pixels. Hardened skips export snapshots or individual readback results above 8,388,608 pixels. A small Hardened crop from a larger source can still be protected. Unsupported, tainted, detached, zero-size, or allocation-failed surfaces use the original native path. This compatibility fallback means an attacker can deliberately choose an uncovered surface. Selection is sparse, so a small or specially constructed image may not change at all.
 

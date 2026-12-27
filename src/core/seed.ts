@@ -21,8 +21,12 @@ export function getOrigin(win: Realm) {
 }
 
 export function getSeed(win: Realm, origin = getOrigin(win)): number {
+  let storage: Storage | undefined;
   let value: string | null = null;
-  try { value = win.sessionStorage.getItem(storageKey); } catch { /* Denied or opaque. */ }
+  try {
+    storage = win.sessionStorage;
+    value = storage.getItem(storageKey);
+  } catch { /* Denied or opaque. */ }
   if (!value || !/^[a-f0-9]{32}$/.test(value)) {
     const words = new win.Uint32Array(4);
     try { win.crypto.getRandomValues(words); }
@@ -30,7 +34,7 @@ export function getSeed(win: Realm, origin = getOrigin(win)): number {
       for (let i = 0; i < words.length; i++) words[i] = Math.floor(win.Math.random() * 2 ** 32);
     }
     value = Array.from(words, word => word.toString(16).padStart(8, '0')).join('');
-    try { win.sessionStorage.setItem(storageKey, value); } catch { /* Runtime cache only. */ }
+    try { storage?.setItem(storageKey, value); } catch { /* Runtime cache only. */ }
   }
   return hash32(`${value}|${origin}`);
 }

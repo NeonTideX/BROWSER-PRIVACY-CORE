@@ -8,20 +8,20 @@ export function quantizeHardware(actual: number, cap: number) {
   return bucket;
 }
 
-export function installNavigator({ win, profile, patch }: Context) {
+function report({ win, patch }: Context, key: string, transform: (value: number) => number) {
   const proto = win.Navigator?.prototype;
-  if (!proto) return false;
-  let active = false;
-  const limits = {
-    hardwareConcurrency: (actual: number) => quantizeHardware(actual, profile.hardwareCap),
-    deviceMemory: (actual: number) => Number.isFinite(actual) && actual > 0 ? Math.min(actual, profile.memoryCap) : actual,
-  };
-  for (const [key, transform] of Object.entries(limits)) {
-    if (!Object.hasOwn(proto, key)) continue;
-    patch.must(patch.getter(proto, key, transform), key);
-    active = true;
-  }
-  return active;
+  if (!proto || !Object.hasOwn(proto, key)) return false;
+  return patch.must(patch.getter(proto, key, transform), key);
+}
+
+export function installNavigator(context: Context) {
+  const { hardwareCap } = context.profile;
+  return report(context, 'hardwareConcurrency', actual => quantizeHardware(actual, hardwareCap));
+}
+
+export function installMemory(context: Context) {
+  const { memoryCap } = context.profile;
+  return report(context, 'deviceMemory', value => Number.isFinite(value) && value > 0 ? Math.min(value, memoryCap) : value);
 }
 
 export function installBattery({ win, patch }: Context) {
@@ -31,13 +31,9 @@ export function installBattery({ win, patch }: Context) {
 }
 
 function filterResult<T>({ patch }: Context, api: object | undefined, method: string, filter: (values: T) => T) {
-  if (!api) return false;
-  const proto = Object.getPrototypeOf(api);
-  if (!Object.hasOwn(proto, method)) return false;
-  return patch.must(patch.method(proto, method, (target, receiver, args) => {
-    const pending = Reflect.apply(target, receiver, args) as Promise<T>;
-    return pending.then(filter);
-  }), method);
+  const proto = api && Object.getPrototypeOf(api);
+  if (!proto || !Object.hasOwn(proto, method)) return false;
+  return patch.mapResult(proto, method, filter);
 }
 
 export function installClientHints(context: Context) {

@@ -23,6 +23,12 @@
     button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
     .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 24px 0; }
     .badge { color: #f7d991; font-weight: 600; }
+    #modules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; padding: 0; }
+    li { display: flex; justify-content: space-between; gap: 8px; background: #101821; padding: 10px 12px; border-radius: 6px; font-size: .85rem; }
+    li span { color: #acbfce; text-align: right; }
+    li[data-state="enabled"] span { color: #8fe4bf; }
+    li[data-state="unavailable"] span { color: #ffc2ac; }
+    summary { cursor: pointer; color: #8fe4d6; margin-bottom: 12px; }
     footer { color: #8c9cae; margin-top: 36px; font-size: .85rem; }
   </style>
 </head>
@@ -39,7 +45,8 @@
   <section aria-labelledby="active-heading">
     <h2 id="active-heading">Installation</h2>
     <p class="badge" id="status" role="status">Checking active profile...</p>
-    <pre id="installation"></pre>
+    <ul id="modules" aria-label="Module status"></ul>
+    <details><summary>Raw diagnostics</summary><pre id="installation"></pre></details>
   </section>
   <section aria-labelledby="probe-heading">
     <h2 id="probe-heading">Browser probes</h2>
@@ -53,12 +60,25 @@
     document.getElementById('status').textContent = active
       ? `${active.profile.toUpperCase()} / ${active.version}`
       : 'No active profile detected. Check your host settings or installation and reload.';
+    const reasons = { disabled: 'Outside profile', missing: 'API missing', 'patch-failed': 'Install failed', 'rollback-failed': 'Rollback incomplete' };
+    for (const [key, state] of Object.entries(active?.modules ?? {})) {
+      const row = document.createElement('li');
+      row.dataset.state = state;
+      const label = document.createElement('span');
+      label.textContent = reasons[active.reasons?.[key]] ?? state;
+      row.append(key, label);
+      document.getElementById('modules').append(row);
+    }
     document.getElementById('installation').textContent = JSON.stringify(active ?? { active: false }, null, 2);
     document.getElementById('probe').addEventListener('click', async event => {
       const button = event.currentTarget;
       button.disabled = true;
       const results = { hardwareConcurrency: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory ?? 'not exposed' };
-      try {
+      async function probe(name, run) {
+        try { await run(); }
+        catch (error) { results[name + 'Error'] = error.name; }
+      }
+      await probe('canvas', async () => {
         const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 128;
         const context = canvas.getContext('2d');
         context.fillStyle = '#fff'; context.fillRect(0, 0, 256, 128);
@@ -67,17 +87,23 @@
         results.canvasExportBytes = (await new Promise(resolve => canvas.toBlob(resolve)))?.size ?? 0;
         results.canvasHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(first))),
           byte => byte.toString(16).padStart(2, '0')).join('');
+      });
+      await probe('webRTC', () => {
         if (window.RTCPeerConnection) {
           const connection = new RTCPeerConnection();
           try { results.webRTCPolicy = connection.getConfiguration().iceTransportPolicy; }
           finally { connection.close(); }
         } else results.webRTCPolicy = 'not exposed';
+      });
+      await probe('webGL', () => {
         const gl = document.createElement('canvas').getContext('webgl');
         const extension = gl?.getExtension('WEBGL_debug_renderer_info');
         results.gpuRenderer = extension ? gl.getParameter(extension.UNMASKED_RENDERER_WEBGL) : 'debug renderer unavailable';
+      });
+      await probe('navigator', async () => {
         results.batteryMethod = typeof navigator.getBattery;
         if (navigator.userAgentData) results.clientHints = await navigator.userAgentData.getHighEntropyValues(['architecture', 'model', 'platformVersion']);
-      } catch (error) { results.error = `${error.name}: ${error.message}`; }
+      });
       document.getElementById('results').textContent = JSON.stringify(results, null, 2);
       button.disabled = false;
     });

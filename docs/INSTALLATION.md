@@ -2,14 +2,16 @@
 
 ## Chromium extension
 
-1. Download the [extension ZIP](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.chromium.zip), extract it to a permanent folder and find `manifest.json`. In a checkout, use `dist/chromium/` directly.
+1. Download the [extension ZIP](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/latest/download/BROWSER-PRIVACY-CORE.chromium.zip), extract it to a permanent folder and find `manifest.json`. In a checkout, use `dist/chromium/` directly.
 2. Disable other copies. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, click **Load unpacked** and select that folder.
-3. Allow access on the sites you want to cover and reload those pages. The popup selects Stable or Hardened globally. Changing the switch pauses or resumes the current hostname. **Paused hosts** lists exclusions and lets you remove them individually.
+3. Allow access on the sites you want to cover and reload those pages. Choose a global profile. For the current host, **Default** follows that profile, **Stable** or **Hardened** pins it and **Pause** disables injection. Select **Default** to remove a pin or pause.
 4. **Reload tab** refreshes the current page. Other tabs keep their current state until navigation or reload. The popup shows the saved policy even if a browser restriction prevents actual injection.
 
-To update an unpacked installation, replace the contents of the same folder with the new extracted files and click **Reload** on the extensions page. Confirm your profile and paused hosts and reload affected tabs. To uninstall, remove the extension and reload.
+Open **Host rules** to find or change saved rules. To add one, enter a hostname such as `calls.example.org`, choose a mode and press **Save rule**. Omit the scheme, path, wildcard and port. Internationalized names are stored in their ASCII form. Remove a rule with the × button to follow the default.
 
-The manifest requests `scripting`, `storage` and host access to all HTTP and HTTPS pages. This lets the browser inject the selected local script at document start, show the current hostname and remember local settings. No remote service or browsing history permission is used. Managed browsers may restrict unpacked extensions. Host exclusions cover both schemes and all ports for one hostname. Embedded third-party hosts and subdomains are matched independently.
+To update an unpacked installation, replace the contents of the same folder with the new extracted files and click **Reload** on the extensions page. Confirm your profile and host rules and reload affected tabs. To uninstall, remove the extension and reload.
+
+The manifest requests `scripting`, `storage` and host access to all HTTP and HTTPS pages. This lets the browser inject the selected local script at document start, show the current hostname and remember local settings. No remote service or browsing history permission is used. Managed browsers may restrict unpacked extensions. Host rules cover both schemes and all ports for one hostname. Embedded third-party hosts and subdomains are matched independently.
 
 ## Userscript managers
 
@@ -35,7 +37,7 @@ Run `window[Symbol.for('BrowserPrivacyCore')]` in the page console. Select the r
 
 | Symptom | Check |
 | --- | --- |
-| Diagnostic object is undefined | Paused hosts, browser site access, manager permissions, page injection, CSP and reload |
+| Diagnostic object is undefined | Host rules, browser site access, manager permissions, page injection, CSP and reload |
 | Unexpected profile | Disable duplicate versions, then reload |
 | A module reports `inactive` | It is disabled by the profile or not exposed by this browser |
 | A module reports `unavailable` | Another extension may have locked the prototype, or the browser differs; report a minimal reproduction |

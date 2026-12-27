@@ -3,7 +3,7 @@
 Keep source, tests, comments, documentation, and issue discussions in English. Contributions are licensed under GPL-3.0-or-later.
 
 1. Use Node.js 22.18 or newer and run `npm ci --ignore-scripts`.
-2. Edit the TypeScript source in `src/`. Keep extension-only APIs out of the page bundles.
+2. Edit TypeScript in `src/`. Keep extension APIs out of the page bundles. Put host policy in `src/extension/settings.ts`, browser registration in `registration.ts` and module order in `src/core/plan.ts`.
 3. Add regression coverage for observable bugs. Prefer native browser behavior checks over assertions that merely repeat the implementation.
 4. Run `npm run build`, `npm run check`, and the browser tests described in `docs/TESTING.md`.
 5. Include the regenerated extension directory, ZIP, userscripts and checksums. Update the changelog or relevant documentation.

@@ -11,17 +11,18 @@ body:
   - type: dropdown
     id: profile
     attributes:
-      label: Active profile
+      label: Active profile or host rule
       options:
         - Stable
         - Hardened
+        - Paused or missing
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
       label: Minimal reproduction
-      description: Include steps, expected behavior, actual behavior, and whether disabling the extension or script and reloading fixes it. Remove private data.
+      description: Include steps, expected behavior, actual behavior, and whether disabling the extension or script and reloading fixes it. Remove private data, including saved hostnames.
     validations:
       required: true
   - type: textarea

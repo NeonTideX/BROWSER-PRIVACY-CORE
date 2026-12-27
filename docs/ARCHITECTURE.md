@@ -8,11 +8,13 @@ The two [entry points](../src/entries/) import a frozen [profile](../src/profile
 
 ## Extension control flow
 
-The Manifest V3 extension has a service worker, a popup and one persistent [registered content script](https://developer.chrome.com/docs/extensions/reference/api/scripting). The worker registers the selected bundle in the main world at document start. The browser matches each frame independently. Origin fallback also requests eligible related frames. Page startup does not wait for a settings message or storage lookup by the worker.
+[Settings](../src/extension/settings.ts) keep the global profile and explicit hostname rules. Each rule selects Stable, Hardened or Pause. The controller reads the old 2.0 exclusion list as pauses, validates new commands and writes normalized rules to `chrome.storage.local` on edits. A pin that currently matches the global profile remains stored.
 
-The popup reads the current tab's hostname and sends only a profile or an exact-host change to the worker. The worker accepts messages from its packaged popup, validates changes, serializes concurrent edits and updates the existing registration in place. If saving the change fails it tries to restore the previous registration. Startup, extension updates and reopening the popup reconcile registration with saved settings. Changes apply to new documents. The extension never reloads a tab without the user pressing **Reload tab**.
+[Registration](../src/extension/registration.ts) generates at most two persistent [content scripts](https://developer.chrome.com/docs/extensions/reference/api/scripting). One is the default with pauses and opposite-profile hosts excluded. The other targets just the opposite-profile hosts. Both request main-world execution at document start with independent frame matching and origin fallback. Page execution does not wait for the service worker or consume the host list.
 
-Only the chosen profile and sorted exclusion list are written to `chrome.storage.local`. Host patterns cover both HTTP and HTTPS and all ports for the specified hostname. See [Chrome match patterns](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns). No extension messaging bridge or extension storage API is exposed by the page bundle.
+The popup queries the active tab and sends individual changes to the worker. The [controller](../src/extension/controller.ts) serializes edits, compares the desired plan with the browser's actual registrations and avoids redundant writes. It updates existing registrations together where possible. Adding or removing a registration may need several calls. A navigation during a transition can miss injection. If a browser or storage operation fails, the worker attempts to reconcile the old plan and reports a failure. Startup, extension updates and reopening the popup also reconcile saved settings.
+
+See [Chrome match patterns](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns) for exact host behavior. These rules cover both HTTP and HTTPS across ports. No extension messaging bridge or extension storage API is exposed by the page bundle.
 
 ## Installation and rollback
 
@@ -20,12 +22,14 @@ Each accessible window has a separate patcher and frozen diagnostic status. A sy
 
 Each installer runs in a transaction. The undo journal records property descriptors and cleanup actions for observers or listeners. Nested transactions share it, and an unsuccessful transaction unwinds only its own changes in reverse order. Rollback continues after individual cleanup failures. Successful outer transactions release the journal. Native function proxies preserve call targets, and the core leaves global function reflection unchanged.
 
-The frame module observes inserted subtrees, intercepted iframe getters and captured load events. It skips mutation batches when the window has no child frames and deduplicates candidates before visiting them. Cross-origin documents require independent injection by the browser or manager.
+The [installation plan](../src/core/plan.ts) captures native canvas readers before direct readback hooks and installs frame monitoring last. It isolates CPU and memory reporting, WebGL versions and 2D context types. Frozen reasons distinguish policy-disabled, missing, failed and incompletely rolled back modules without capturing exception text or URLs.
+
+The frame module handles intercepted iframe getters and captured load events. A mutation observer checks direct child windows on frame count changes and removals, avoiding selector scans over inserted DOM subtrees. A WeakSet tracks accessible documents for the lifetime of the runtime. Cross-origin documents require independent injection by the browser or manager.
 
 ## Masking and media
 
 A runtime requests a random mask seed on first use. A 128-bit storage value and the document origin select a 32-bit mask. Known origins share a fallback within one runtime if storage is denied. Opaque origins have separate local caches. Neither the storage value nor the mask is a secret.
 
-Canvas export takes a temporary snapshot without selecting the source context. It writes the copy only when selected opaque RGB bits change. One candidate per absolute linear block of 3,072 pixels in Stable or 128 in Hardened makes repeated masking idempotent. Full-width reads use one contiguous range. Clipped reads intersect each row with the source coordinates. Each affected channel changes by at most one. Native errors and callback validation remain on the native export path.
+Canvas export takes a temporary snapshot without selecting the source context. It reads at most 262,144 pixels at a time, usually in full-width strips, and writes back only changed tiles. The copy still requires a full-size canvas. One candidate per absolute linear block of 3,072 pixels in Stable or 128 in Hardened makes repeated masking idempotent. Full-width reads use one contiguous range. Clipped reads intersect each row with the source coordinates. An explicitly little-endian DataView reads and writes RGBA words with a single RGB bit mask. Each affected channel changes by at most one. Native errors and callback validation remain on the native export path.
 
 HTML canvas exports, OffscreenCanvas exports and direct 2D readback have separate installation results. Numeric readback and WebGL arguments avoid conversion wrappers. Other inputs defer conversion until native validation. Hardened applies a relay policy to construction and reconfiguration. It processes an offline audio buffer once across the completion event and the rendering promise, leaving silence intact. See [coverage limits](THREAT-MODEL.md).

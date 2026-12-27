@@ -11,33 +11,84 @@
     } catch {
     }
   }
-  function validHost(value) {
-    return typeof value === "string" && hostname(`https://${value}/`) === value;
+  function parseHost(input) {
+    const name = input.trim();
+    if (!name || /[\s/*@?#%\\]/u.test(name) || name.includes(":") && !/^\[[a-f\d:.]+\]$/i.test(name)) return;
+    return hostname(`https://${name}/`);
+  }
+  function isMode(value) {
+    return value === "stable" || value === "hardened" || value === "off";
+  }
+  function normalize(profile, rules) {
+    return { profile, rules: Array.from(rules.keys()).sort().map((host) => ({ host, mode: rules.get(host) })) };
   }
   function readSettings(value) {
     const saved = value;
-    const hosts = Array.isArray(saved?.excluded) ? saved.excluded.filter(validHost) : [];
-    return { profile: saved?.profile === "hardened" ? "hardened" : "stable", excluded: [...new Set(hosts)].sort() };
+    const rules = /* @__PURE__ */ new Map();
+    if (Array.isArray(saved?.excluded)) {
+      for (const host of saved.excluded) {
+        if (typeof host === "string" && parseHost(host) === host) rules.set(host, "off");
+      }
+    }
+    if (Array.isArray(saved?.rules)) {
+      for (const item of saved.rules) {
+        if (typeof item?.host === "string" && parseHost(item.host) === item.host && isMode(item.mode)) {
+          rules.set(item.host, item.mode);
+        }
+      }
+    }
+    return normalize(saved?.profile === "hardened" ? "hardened" : "stable", rules);
   }
   function applyCommand(current, command) {
     if (command.action === "read") return current;
-    if (command.action === "profile" && ["stable", "hardened"].includes(command.profile)) {
-      return { ...current, profile: command.profile };
+    if (command.action === "profile" && (command.profile === "stable" || command.profile === "hardened")) {
+      return command.profile === current.profile ? current : { ...current, profile: command.profile };
     }
-    if (command.action === "host" && validHost(command.host) && typeof command.enabled === "boolean") {
-      const hosts = new Set(current.excluded);
-      if (command.enabled) hosts.delete(command.host);
-      else hosts.add(command.host);
-      return { ...current, excluded: [...hosts].sort() };
+    if (command.action !== "rule" || typeof command.host !== "string" || parseHost(command.host) !== command.host) {
+      throw new Error("Invalid settings command");
     }
-    throw new Error("Invalid settings command");
+    const { host, mode } = command;
+    const rules = new Map(current.rules.map((rule) => [rule.host, rule.mode]));
+    if ((rules.get(host) ?? "default") === mode) return current;
+    if (mode === "default") rules.delete(host);
+    else if (isMode(mode)) rules.set(host, mode);
+    else throw new Error("Invalid profile");
+    return normalize(current.profile, rules);
   }
-  function registration(settings) {
+
+  // src/extension/controller.ts
+  function createController(backend) {
+    async function handle(command) {
+      const current = readSettings(await backend.load());
+      const next = applyCommand(current, command);
+      try {
+        await backend.configure(next);
+        if (next !== current) await backend.save(next);
+        return next;
+      } catch (error) {
+        if (next !== current) await backend.configure(current);
+        throw error;
+      }
+    }
+    let pending = Promise.resolve();
+    return (command) => {
+      const task = pending.then(() => handle(command));
+      pending = task.then(() => {
+      }, () => {
+      });
+      return task;
+    };
+  }
+
+  // src/extension/registration.ts
+  var primary = "privacy-core";
+  var alternate = "privacy-override";
+  function script(id, profile, matches2, excludeMatches = []) {
     return {
-      id: "privacy-core",
-      matches: ["http://*/*", "https://*/*"],
-      excludeMatches: settings.excluded.map((host) => `*://${host}/*`),
-      js: [`${settings.profile}.js`],
+      id,
+      matches: matches2,
+      excludeMatches,
+      js: [`${profile}.js`],
       world: "MAIN",
       runAt: "document_start",
       allFrames: true,
@@ -45,51 +96,59 @@
       matchOriginAsFallback: true
     };
   }
+  function registrations({ profile, rules }) {
+    const excluded = [];
+    const overrides = [];
+    for (const { host, mode } of rules) {
+      if (mode === profile) continue;
+      const pattern = `*://${host}/*`;
+      excluded.push(pattern);
+      if (mode !== "off") overrides.push(pattern);
+    }
+    const plan = [script(primary, profile, ["http://*/*", "https://*/*"], excluded)];
+    if (overrides.length) plan.push(script(alternate, profile === "stable" ? "hardened" : "stable", overrides));
+    return plan;
+  }
+  function matches(actual, expected) {
+    return Object.entries(expected).every(([key, value]) => {
+      const saved = actual[key];
+      if (!Array.isArray(value)) return value === saved;
+      const list = Array.isArray(saved) ? saved : [];
+      if (list.length !== value.length) return false;
+      if (key === "js") return value.every((item, index) => item === list[index]);
+      const patterns = new Set(list);
+      return value.every((item) => patterns.has(item));
+    });
+  }
+  async function reconcile(registry, settings) {
+    const desired = registrations(settings);
+    const existing = await registry.getRegisteredContentScripts({ ids: [primary, alternate] });
+    const updates = [];
+    const additions = [];
+    for (const target of desired) {
+      const current = existing.find((item) => item.id === target.id);
+      if (!current) additions.push(target);
+      else if (!matches(current, target)) updates.push(target);
+    }
+    const stale = existing.filter((item) => !desired.some((target) => target.id === item.id));
+    if (stale.length) await registry.unregisterContentScripts({ ids: stale.map((script2) => script2.id) });
+    if (updates.length) await registry.updateContentScripts(updates);
+    if (additions.length) await registry.registerContentScripts(additions);
+  }
 
   // src/extension/worker.ts
-  async function configure(settings) {
-    const script = registration(settings);
-    const [existing] = await chrome.scripting.getRegisteredContentScripts({ ids: [script.id] });
-    if (!existing) return chrome.scripting.registerContentScripts([script]);
-    const unchanged = Object.entries(script).every(([key, value]) => {
-      const saved = existing[key];
-      if (Array.isArray(value)) {
-        const actual = Array.isArray(saved) ? saved : [];
-        return actual.length === value.length && value.every((item) => actual.includes(item));
-      }
-      return value === saved;
-    });
-    if (!unchanged) await chrome.scripting.updateContentScripts([script]);
-  }
-  async function handle(command) {
-    const current = readSettings((await chrome.storage.local.get("settings")).settings);
-    const next = applyCommand(current, command);
-    await configure(next);
-    if (next !== current) {
-      try {
-        await chrome.storage.local.set({ settings: next });
-      } catch (error) {
-        await configure(current);
-        throw error;
-      }
-    }
-    return next;
-  }
-  var pending = Promise.resolve();
-  function enqueue(command) {
-    const task = pending.then(() => handle(command));
-    pending = task.then(() => {
-    }, () => {
-    });
-    return task;
-  }
+  var enqueue = createController({
+    load: async () => (await chrome.storage.local.get("settings")).settings,
+    save: (settings) => chrome.storage.local.set({ settings }),
+    configure: (settings) => reconcile(chrome.scripting, settings)
+  });
   function restore() {
     void enqueue({ action: "read" }).catch(() => console.error("Privacy profile registration failed"));
   }
   chrome.runtime.onInstalled.addListener(restore);
   chrome.runtime.onStartup.addListener(restore);
   chrome.runtime.onMessage.addListener((command, sender, reply) => {
-    if (sender.url !== chrome.runtime.getURL("popup.html")) return false;
+    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("popup.html")) return false;
     enqueue(command).then((settings) => reply({ ok: true, settings }), () => reply({ ok: false }));
     return true;
   });

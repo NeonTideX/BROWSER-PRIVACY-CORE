@@ -2,15 +2,17 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { root } from './build.mjs';
+import { root, extensionName, profiles, userscriptName } from './lib/project.mjs';
 
 const port = Number(process.env.PORT ?? 8787);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT must be an integer from 0 to 65535.');
 const routes = new Map([
   ['/', ['docs/diagnostics.html', 'text/html; charset=utf-8']],
-  ['/dist/BROWSER-PRIVACY-CORE.chromium.zip', ['dist/BROWSER-PRIVACY-CORE.chromium.zip', 'application/zip']],
-  ['/dist/BROWSER-PRIVACY-CORE.stable.user.js', ['dist/BROWSER-PRIVACY-CORE.stable.user.js', 'text/javascript; charset=utf-8']],
-  ['/dist/BROWSER-PRIVACY-CORE.hardened.user.js', ['dist/BROWSER-PRIVACY-CORE.hardened.user.js', 'text/javascript; charset=utf-8']],
+  [`/dist/${extensionName}`, [`dist/${extensionName}`, 'application/zip']],
+  ...profiles.map(id => {
+    const path = `dist/${userscriptName(id)}`;
+    return ['/' + path, [path, 'text/javascript; charset=utf-8']];
+  }),
 ]);
 const server = createServer(async (request, response) => {
   const route = routes.get(request.url?.split('?')[0]);

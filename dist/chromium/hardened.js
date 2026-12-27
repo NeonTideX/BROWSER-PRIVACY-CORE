@@ -12,15 +12,18 @@
   });
 
   // src/core/patcher.ts
+  var RollbackError = class extends Error {
+  };
   function createPatcher(win) {
     let journal;
-    function transaction(install) {
+    function transaction(install2) {
       const parent = journal;
-      const changes = journal = parent ?? [];
+      const changes = parent ?? [];
       const checkpoint = changes.length;
+      journal = changes;
       let committed = false;
       try {
-        committed = install();
+        committed = install2();
         return committed;
       } finally {
         journal = parent;
@@ -33,37 +36,42 @@
               failed = true;
             }
           }
-          if (failed) throw new win.Error("Incomplete module rollback");
+          if (failed) throw new RollbackError("Incomplete module rollback");
         }
       }
     }
     function onRollback(undo) {
       journal?.push(undo);
     }
-    function replace(owner, key, descriptor) {
-      const before = Object.getOwnPropertyDescriptor(owner, key);
+    function replace(owner, key, descriptor, before = Object.getOwnPropertyDescriptor(owner, key)) {
       if (!before || !before.configurable && !before.writable) return false;
-      Object.defineProperty(owner, key, descriptor);
-      onRollback(() => Object.defineProperty(owner, key, before));
+      if (!Reflect.defineProperty(owner, key, descriptor)) return false;
+      if (journal) journal.push(() => Object.defineProperty(owner, key, before));
       return true;
     }
     function method(owner, key, apply) {
-      const fn = Object.getOwnPropertyDescriptor(owner, key)?.value;
-      if (typeof fn !== "function") return false;
-      return replace(owner, key, { value: new win.Proxy(fn, { apply }) });
+      const before = Object.getOwnPropertyDescriptor(owner, key);
+      if (typeof before?.value !== "function") return false;
+      return replace(owner, key, { value: new win.Proxy(before.value, { apply }) }, before);
     }
     function getter(owner, key, transform) {
-      const get = Object.getOwnPropertyDescriptor(owner, key)?.get;
-      if (!get) return false;
-      return replace(owner, key, {
-        get: new win.Proxy(get, {
-          apply: (target, receiver, args) => transform(Reflect.apply(target, receiver, args))
-        })
+      const before = Object.getOwnPropertyDescriptor(owner, key);
+      if (!before?.get) return false;
+      const get = new win.Proxy(before.get, {
+        apply: (target, receiver, args) => transform(Reflect.apply(target, receiver, args))
       });
+      return replace(owner, key, { get }, before);
     }
     function must(ok, name) {
       if (!ok) throw new win.Error(`Cannot patch ${name}: API absent or locked`);
       return true;
+    }
+    const requireMethod = (owner, key, apply) => must(method(owner, key, apply), key);
+    function mapResult(owner, key, transform) {
+      return requireMethod(owner, key, (target, receiver, args) => {
+        const result = Reflect.apply(target, receiver, args);
+        return result.then(transform);
+      });
     }
     function wrapConstructor(original, names, construct) {
       const proxy = new win.Proxy(original, { construct });
@@ -72,7 +80,32 @@
       }
       must(replace(original.prototype, "constructor", { value: proxy }), "prototype.constructor");
     }
-    return { replace, method, getter, must, transaction, onRollback, wrapConstructor };
+    return { replace, method, requireMethod, mapResult, getter, must, transaction, onRollback, wrapConstructor };
+  }
+
+  // src/core/types.ts
+  var restricted = [
+    "battery",
+    "clientHints",
+    "mediaDevices",
+    "webrtc",
+    "offlineAudio",
+    "canvasReadback",
+    "offscreenReadback"
+  ];
+
+  // src/core/tiles.ts
+  var maxTilePixels = 262144;
+  function forEachTile(width, height, visit) {
+    if (width <= 0 || height <= 0) return;
+    const columns = Math.min(width, maxTilePixels);
+    const rows = Math.floor(maxTilePixels / columns);
+    for (let y = 0; y < height; y += rows) {
+      const h = Math.min(rows, height - y);
+      for (let x = 0; x < width; x += columns) {
+        visit(x, y, Math.min(columns, width - x), h);
+      }
+    }
   }
 
   // src/core/seed.ts
@@ -91,9 +124,11 @@
     return win.origin ?? win.location.origin;
   }
   function getSeed(win, origin = getOrigin(win)) {
+    let storage;
     let value = null;
     try {
-      value = win.sessionStorage.getItem(storageKey);
+      storage = win.sessionStorage;
+      value = storage.getItem(storageKey);
     } catch {
     }
     if (!value || !/^[a-f0-9]{32}$/.test(value)) {
@@ -105,7 +140,7 @@
       }
       value = Array.from(words, (word) => word.toString(16).padStart(8, "0")).join("");
       try {
-        win.sessionStorage.setItem(storageKey, value);
+        storage?.setItem(storageKey, value);
       } catch {
       }
     }
@@ -129,20 +164,18 @@
   // src/core/pixels.ts
   function maskRange(data, seed, stride, start, end, delta) {
     let changed = false;
-    const last = Math.floor((end - 1) / stride);
-    for (let block = Math.floor(start / stride); block <= last; block++) {
+    const first = Math.floor(start / stride);
+    for (let block = first, base = first * stride; base < end; block++, base += stride) {
       const value = mix32(seed ^ mix32(block));
-      const pixel = block * stride + value % stride;
+      const pixel = base + value % stride;
       if (pixel < start || pixel >= end) continue;
       const i = (pixel + delta) * 4;
-      if (data[i + 3] !== 255) continue;
-      const r = data[i] & 254 | value >>> 8 & 1;
-      const g = data[i + 1] & 254 | value >>> 9 & 1;
-      const b = data[i + 2] & 254 | value >>> 10 & 1;
-      if (r === data[i] && g === data[i + 1] && b === data[i + 2]) continue;
-      data[i] = r;
-      data[i + 1] = g;
-      data[i + 2] = b;
+      const rgba = data.getUint32(i, true);
+      if (rgba >>> 24 !== 255) continue;
+      const bits = value >>> 8 & 1 | value >>> 1 & 256 | value << 6 & 65536;
+      const next = (rgba & 4294901502 | bits) >>> 0;
+      if (next === rgba) continue;
+      data.setUint32(i, next, true);
       changed = true;
     }
     return changed;
@@ -156,15 +189,17 @@
     const left = Math.max(0, x);
     const right = Math.min(width, x + image.width);
     if (left >= right || top >= bottom) return false;
+    if (data.byteLength < image.width * image.height * 4) return false;
+    const pixels = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const basis = mix32(seed ^ mix32(width) ^ mix32(height + 2654435769));
     if (x === 0 && image.width === width) {
-      return maskRange(data, basis, stride, top * width, bottom * width, -y * width);
+      return maskRange(pixels, basis, stride, top * width, bottom * width, -y * width);
     }
     let changed = false;
     for (let row = top; row < bottom; row++) {
       const offset = row * width;
       const delta = (row - y) * image.width - offset - x;
-      if (maskRange(data, basis, stride, offset + left, offset + right, delta)) changed = true;
+      if (maskRange(pixels, basis, stride, offset + left, offset + right, delta)) changed = true;
     }
     return changed;
   }
@@ -189,10 +224,15 @@
       const context = Reflect.apply(getContext, copy, ["2d", { willReadFrequently: true }]);
       if (!context) return;
       Reflect.apply(drawImage, context, [source, 0, 0]);
-      const image = Reflect.apply(getImageData, context, [0, 0, width, height]);
-      if (!perturbPixels(image, seed(), profile.canvasStride, width, height)) return;
-      Reflect.apply(putImageData, context, [image, 0, 0]);
-      return copy;
+      let changed = false;
+      const mask = seed();
+      forEachTile(width, height, (x, y, w, h) => {
+        const image = Reflect.apply(getImageData, context, [x, y, w, h]);
+        if (!perturbPixels(image, mask, profile.canvasStride, width, height, x, y)) return;
+        Reflect.apply(putImageData, context, [image, x, y]);
+        changed = true;
+      });
+      return changed ? copy : void 0;
     }
     return (target, receiver, args) => {
       let copy;
@@ -215,7 +255,7 @@
       copy.height = height;
       return copy;
     });
-    for (const key of ["toDataURL", "toBlob"]) patch.must(patch.method(surface, key, hook), key);
+    for (const key of ["toDataURL", "toBlob"]) patch.requireMethod(surface, key, hook);
     return true;
   }
   function installOffscreen(context) {
@@ -224,52 +264,46 @@
     const drawing = offscreenContext(win);
     if (!drawing || !Canvas.prototype.convertToBlob) return false;
     const hook = exportHook(context, Canvas.prototype, drawing, (w, h) => new Canvas(w, h));
-    return patch.must(patch.method(Canvas.prototype, "convertToBlob", hook), "OffscreenCanvas.convertToBlob");
+    return patch.requireMethod(Canvas.prototype, "convertToBlob", hook);
   }
 
   // src/modules/frames.ts
-  function installFrames({ win, patch, install }) {
+  function installFrames({ win, patch, install: install2 }) {
     const { document } = win;
     const proto = win.HTMLIFrameElement?.prototype;
-    const nativeWindow = proto && Object.getOwnPropertyDescriptor(proto, "contentWindow")?.get;
-    if (!nativeWindow || !win.MutationObserver) return false;
-    function visit(frame) {
-      try {
-        const child = nativeWindow.call(frame);
-        if (child) install(child);
-      } catch {
-      }
-    }
+    const getWindow = proto && Object.getOwnPropertyDescriptor(proto, "contentWindow")?.get;
+    if (!getWindow || !win.MutationObserver) return false;
     patch.must(patch.getter(proto, "contentWindow", (child) => {
-      if (child) install(child);
+      if (child) install2(child);
       return child;
     }), "iframe.contentWindow");
     patch.must(patch.getter(proto, "contentDocument", (child) => {
-      if (child?.defaultView) install(child.defaultView);
+      if (child?.defaultView) install2(child.defaultView);
       return child;
     }), "iframe.contentDocument");
-    const observer = new win.MutationObserver((records) => {
-      if (!win.length) return;
-      const frames = /* @__PURE__ */ new Set();
-      for (const record of records) {
-        for (const node of record.addedNodes) {
-          if (!(node instanceof win.Element) || !node.isConnected) continue;
-          if (node instanceof win.HTMLIFrameElement) frames.add(node);
-          else if (node.childElementCount) {
-            for (const frame of node.querySelectorAll("iframe")) frames.add(frame);
-          }
-        }
+    let previous = 0;
+    function refresh(records) {
+      const count = win.length;
+      const unchanged = count === previous;
+      previous = count;
+      if (!count) return;
+      if (unchanged && !records.some((record) => record.removedNodes.length)) return;
+      for (let index = 0; index < count; index++) {
+        const child = win[index];
+        if (child) install2(child);
       }
-      frames.forEach(visit);
-    });
+    }
     const onLoad = (event) => {
-      if (event.target instanceof win.HTMLIFrameElement) visit(event.target);
+      if (!(event.target instanceof win.HTMLIFrameElement)) return;
+      const child = getWindow.call(event.target);
+      if (child) install2(child);
     };
+    const observer = new win.MutationObserver(refresh);
     observer.observe(document, { childList: true, subtree: true });
     patch.onRollback(() => observer.disconnect());
     document.addEventListener("load", onLoad, true);
     patch.onRollback(() => document.removeEventListener("load", onLoad, true));
-    if (win.length) document.querySelectorAll("iframe").forEach(visit);
+    refresh([]);
     return true;
   }
 
@@ -280,20 +314,18 @@
     while (bucket * 2 <= Math.min(actual, cap)) bucket *= 2;
     return bucket;
   }
-  function installNavigator({ win, profile, patch }) {
+  function report({ win, patch }, key, transform) {
     const proto = win.Navigator?.prototype;
-    if (!proto) return false;
-    let active = false;
-    const limits = {
-      hardwareConcurrency: (actual) => quantizeHardware(actual, profile.hardwareCap),
-      deviceMemory: (actual) => Number.isFinite(actual) && actual > 0 ? Math.min(actual, profile.memoryCap) : actual
-    };
-    for (const [key, transform] of Object.entries(limits)) {
-      if (!Object.hasOwn(proto, key)) continue;
-      patch.must(patch.getter(proto, key, transform), key);
-      active = true;
-    }
-    return active;
+    if (!proto || !Object.hasOwn(proto, key)) return false;
+    return patch.must(patch.getter(proto, key, transform), key);
+  }
+  function installNavigator(context) {
+    const { hardwareCap } = context.profile;
+    return report(context, "hardwareConcurrency", (actual) => quantizeHardware(actual, hardwareCap));
+  }
+  function installMemory(context) {
+    const { memoryCap } = context.profile;
+    return report(context, "deviceMemory", (value) => Number.isFinite(value) && value > 0 ? Math.min(value, memoryCap) : value);
   }
   function installBattery({ win, patch }) {
     const proto = win.Navigator?.prototype;
@@ -301,13 +333,9 @@
     return patch.must(patch.replace(proto, "getBattery", { value: void 0 }), "navigator.getBattery");
   }
   function filterResult({ patch }, api, method, filter) {
-    if (!api) return false;
-    const proto = Object.getPrototypeOf(api);
-    if (!Object.hasOwn(proto, method)) return false;
-    return patch.must(patch.method(proto, method, (target, receiver, args) => {
-      const pending = Reflect.apply(target, receiver, args);
-      return pending.then(filter);
-    }), method);
+    const proto = api && Object.getPrototypeOf(api);
+    if (!proto || !Object.hasOwn(proto, method)) return false;
+    return patch.mapResult(proto, method, filter);
   }
   function installClientHints(context) {
     const { win } = context;
@@ -343,96 +371,120 @@
     const id = parameter >>> 0;
     return (id === 37445 || id === 37446) && typeof value === "string" ? "WebGL" : value;
   };
-  function installWebGL({ win, profile, patch }) {
-    let active = false;
-    for (const proto of /* @__PURE__ */ new Set([win.WebGLRenderingContext?.prototype, win.WebGL2RenderingContext?.prototype])) {
-      if (!proto) continue;
-      patch.must(patch.method(proto, "getParameter", maskParameter), "WebGL.getParameter");
-      active = true;
-      if (profile.id !== "hardened") continue;
-      patch.must(patch.method(proto, "getExtension", (target, receiver, args) => {
-        const ext = Reflect.apply(target, receiver, args);
-        if (ext && typeof ext === "object" && "UNMASKED_VENDOR_WEBGL" in ext && "UNMASKED_RENDERER_WEBGL" in ext) return null;
-        return ext;
-      }), "WebGL.getExtension");
-      patch.must(patch.method(proto, "getSupportedExtensions", (target, receiver, args) => {
-        const list = Reflect.apply(target, receiver, args);
-        return list?.filter((name) => name.toLowerCase() !== "webgl_debug_renderer_info") ?? null;
-      }), "WebGL.getSupportedExtensions");
-    }
-    return active;
+  function install(context, proto) {
+    if (!proto) return false;
+    const { patch, profile } = context;
+    patch.requireMethod(proto, "getParameter", maskParameter);
+    if (profile.id !== "hardened") return true;
+    patch.requireMethod(proto, "getExtension", (target, receiver, args) => {
+      const ext = Reflect.apply(target, receiver, args);
+      if (ext && typeof ext === "object" && "UNMASKED_VENDOR_WEBGL" in ext && "UNMASKED_RENDERER_WEBGL" in ext) return null;
+      return ext;
+    });
+    return patch.requireMethod(proto, "getSupportedExtensions", (target, receiver, args) => {
+      const list = Reflect.apply(target, receiver, args);
+      return list?.filter((name) => name.toLowerCase() !== "webgl_debug_renderer_info") ?? null;
+    });
+  }
+  function installWebGL(context) {
+    return install(context, context.win.WebGLRenderingContext?.prototype);
+  }
+  function installWebGL2(context) {
+    const { win } = context;
+    const proto = win.WebGL2RenderingContext?.prototype;
+    return proto !== win.WebGLRenderingContext?.prototype && install(context, proto);
+  }
+
+  // src/core/plan.ts
+  var common = {
+    canvas: installCanvas,
+    offscreen: installOffscreen,
+    webgl: installWebGL,
+    webgl2: installWebGL2,
+    navigator: installNavigator,
+    deviceMemory: installMemory
+  };
+  function createPlan(extra) {
+    const entries = Object.entries({ ...common, ...extra, frames: installFrames });
+    return (context) => {
+      const modules = /* @__PURE__ */ Object.create(null);
+      const reasons = /* @__PURE__ */ Object.create(null);
+      if (!extra) {
+        for (const key of restricted) {
+          modules[key] = "inactive";
+          reasons[key] = "disabled";
+        }
+      }
+      for (const [key, enable] of entries) {
+        try {
+          const active = context.patch.transaction(() => enable(context));
+          modules[key] = active ? "enabled" : "inactive";
+          if (!active) reasons[key] = "missing";
+        } catch (error) {
+          modules[key] = "unavailable";
+          reasons[key] = error instanceof RollbackError ? "rollback-failed" : "patch-failed";
+        }
+      }
+      return { modules: Object.freeze(modules), reasons: Object.freeze(reasons) };
+    };
   }
 
   // src/runtime.ts
   var marker = /* @__PURE__ */ Symbol.for("BrowserPrivacyCore");
   var legacy = /* @__PURE__ */ Symbol.for("BrowserPrivacyCore.v6");
-  var shared = {
-    canvas: installCanvas,
-    offscreen: installOffscreen,
-    webgl: installWebGL,
-    navigator: installNavigator,
-    frames: installFrames
-  };
-  var optional = ["canvasReadback", "battery", "clientHints", "mediaDevices", "webrtc", "offlineAudio"];
   function installPrivacyCore(root, profile, version, extra) {
     const seeds = createSeedStore();
-    const installers = Object.entries({ ...shared, ...extra });
-    function install(child) {
+    const run = createPlan(extra);
+    const seen = /* @__PURE__ */ new WeakSet();
+    function install2(child) {
+      const win = child;
       try {
-        const win = child;
-        if (!win.document || Reflect.get(win, marker) || Reflect.get(win, legacy)) return;
-        const context = { win, profile, install, seed: seeds(win), patch: createPatcher(win) };
-        const modules = {};
-        for (const key of optional) modules[key] = "inactive";
-        const status = Object.freeze({ version, profile: profile.id, modules });
-        Object.defineProperty(win, marker, { value: status });
+        const document = win.document;
+        if (!document || seen.has(document)) return;
+        seen.add(document);
+        if (Reflect.get(win, marker) || Reflect.get(win, legacy)) return;
+        const context = { win, profile, install: install2, seed: seeds(win), patch: createPatcher(win) };
+        let status = Object.freeze({ version, profile: profile.id });
+        const get = () => status;
+        Object.defineProperty(win, marker, { get });
         try {
-          Object.defineProperty(win, legacy, { value: status });
+          Object.defineProperty(win, legacy, { get });
         } catch {
         }
-        for (const [key, enable] of installers) {
-          try {
-            modules[key] = context.patch.transaction(() => enable(context)) ? "enabled" : "inactive";
-          } catch {
-            modules[key] = "unavailable";
-          }
-        }
-        Object.freeze(modules);
+        status = Object.freeze({ version, profile: profile.id, ...run(context) });
       } catch {
       }
     }
-    install(root);
+    install2(root);
   }
 
   // src/modules/readback.ts
-  function installReadback({ win, patch, seed, profile }) {
-    let active = false;
-    const targets = /* @__PURE__ */ new Set([win.CanvasRenderingContext2D?.prototype, offscreenContext(win)]);
-    for (const proto of targets) {
-      if (!proto) continue;
-      patch.must(patch.method(proto, "getImageData", (target, receiver, args) => {
-        if (args.length < 4) return Reflect.apply(target, receiver, args);
-        for (let i = 0; i < 4; i++) {
-          const input = args[i];
-          if (typeof input !== "number") {
-            args[i] = { valueOf() {
-              return args[i] = +input;
-            } };
-          }
-        }
-        const image = Reflect.apply(target, receiver, args);
-        if (image.width * image.height <= profile.maxCanvasPixels) {
-          const [sx, sy, sw, sh] = args;
-          const x = Math.trunc(sx) + Math.min(0, Math.trunc(sw));
-          const y = Math.trunc(sy) + Math.min(0, Math.trunc(sh));
-          const { width, height } = receiver.canvas;
-          perturbPixels(image, seed(), profile.canvasStride, width, height, x, y);
-        }
-        return image;
-      }), "2D.getImageData");
-      active = true;
-    }
-    return active;
+  function protect({ patch, seed, profile }, proto) {
+    if (!proto) return false;
+    return patch.requireMethod(proto, "getImageData", (target, receiver, args) => {
+      if (args.length < 4) return Reflect.apply(target, receiver, args);
+      for (let i = 0; i < 4; i++) {
+        const input = args[i];
+        if (typeof input !== "number") args[i] = { valueOf() {
+          return args[i] = +input;
+        } };
+      }
+      const image = Reflect.apply(target, receiver, args);
+      if (image.width * image.height > profile.maxCanvasPixels) return image;
+      const [sx, sy, sw, sh] = args;
+      const x = Math.trunc(sx) + Math.min(0, Math.trunc(sw));
+      const y = Math.trunc(sy) + Math.min(0, Math.trunc(sh));
+      const { width, height } = receiver.canvas;
+      perturbPixels(image, seed(), profile.canvasStride, width, height, x, y);
+      return image;
+    });
+  }
+  function installReadback(context) {
+    return protect(context, context.win.CanvasRenderingContext2D?.prototype);
+  }
+  function installOffscreenReadback(context) {
+    const proto = offscreenContext(context.win);
+    return !Object.is(proto, context.win.CanvasRenderingContext2D?.prototype) && protect(context, proto);
   }
 
   // src/modules/audio.ts
@@ -441,7 +493,7 @@
     if (!Native) return false;
     const processed = /* @__PURE__ */ new WeakSet();
     const { getChannelData } = win.AudioBuffer.prototype;
-    function protect(buffer) {
+    function protect2(buffer) {
       if (!buffer || processed.has(buffer)) return buffer;
       processed.add(buffer);
       const basis = mix32(seed() ^ buffer.length ^ buffer.sampleRate);
@@ -456,13 +508,10 @@
       }
       return buffer;
     }
-    patch.must(patch.method(Native.prototype, "startRendering", (target, receiver, args) => {
-      const pending = Reflect.apply(target, receiver, args);
-      return pending.then(protect);
-    }), "OfflineAudioContext.startRendering");
+    patch.mapResult(Native.prototype, "startRendering", protect2);
     patch.wrapConstructor(Native, ["OfflineAudioContext", "webkitOfflineAudioContext"], (target, args, newTarget) => {
       const context = Reflect.construct(target, args, newTarget);
-      context.addEventListener("complete", (event) => protect(event.renderedBuffer), { capture: true });
+      context.addEventListener("complete", (event) => protect2(event.renderedBuffer), { capture: true, once: true });
       return context;
     });
     return true;
@@ -483,15 +532,16 @@
       args[0] = forceRelay(args[0]);
       return Reflect.construct(target, args, newTarget);
     });
-    return patch.must(patch.method(Native.prototype, "setConfiguration", (target, receiver, args) => {
+    return patch.requireMethod(Native.prototype, "setConfiguration", (target, receiver, args) => {
       if (args.length) args[0] = forceRelay(args[0]);
       return Reflect.apply(target, receiver, args);
-    }), "RTCPeerConnection.setConfiguration");
+    });
   }
 
   // src/entries/hardened.ts
-  installPrivacyCore(window, hardened, "2.0.0", {
+  installPrivacyCore(window, hardened, "2.1.0", {
     canvasReadback: installReadback,
+    offscreenReadback: installOffscreenReadback,
     battery: installBattery,
     clientHints: installClientHints,
     mediaDevices: installMediaDevices,

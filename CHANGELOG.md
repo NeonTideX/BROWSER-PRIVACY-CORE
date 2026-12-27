@@ -2,7 +2,20 @@
 
 ## [Unreleased]
 
-### 2.0.0
+## [2.1.0] - 2026-12-27
+
+### Extension
+
+- Pin Stable or Hardened to individual hosts, pause a host or follow the global default. Search and edit rules from the popup. Existing 2.0 pauses migrate locally.
+- Compile rules into at most two non-overlapping document-start registrations. Serialize edits and restore previous settings after failed registration or storage operations.
+
+### Core and tooling
+
+- Process export snapshots in tiles of at most 262,144 pixels. Replace RGB bits with one packed operation while preserving the original coordinate mask.
+- Isolate WebGL versions, hardware getters and direct readback interfaces. Add bounded diagnostic reasons and use document-aware frame installation.
+- Build a reproducible Chromium ZIP and a separate source ZIP from committed paths. Provide a release-specific checksum file for all five other attachments.
+
+### Previously available on main as 2.0.0
 
 - Add a Chromium Manifest V3 extension with a global Stable or Hardened profile, exact-host pauses, a local settings popup and a reproducible installation ZIP.
 - Replace manual JavaScript source concatenation with strict TypeScript and esbuild. The extension and existing userscript update URLs deliver the same page code. Stable omits Hardened-only installers.
@@ -35,5 +48,6 @@
 
 - Run hosted browser checks in a matching preinstalled Playwright container.
 
-[Unreleased]: https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/tag/v2.1.0
 [1.0.0]: https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/tag/v1.0.0

@@ -12,4 +12,4 @@ Security vulnerabilities belong in [private vulnerability reports](https://githu
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Keep reports focused and provide enough information to reproduce the issue. Maintainers provide support on a best-effort basis; there is no response-time or compatibility guarantee.
 
-Development continues on `main`. Include whether you loaded the Chromium extension or installed a userscript. Redact paused hostnames from screenshots. See [migration](docs/MIGRATION.md) for profile changes and upgrades.
+Development continues on `main`. Include whether you loaded the Chromium extension or installed a userscript. Redact saved hostnames from screenshots. See [migration](docs/MIGRATION.md) for profile changes and upgrades.

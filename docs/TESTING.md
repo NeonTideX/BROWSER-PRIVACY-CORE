@@ -12,7 +12,7 @@ npm run check
 
 The check runs the strict TypeScript compiler and Node tests. They cover transaction rollback, seed isolation, pixel bounds and crops, WebRTC dictionaries, metadata, deterministic builds, archive contents, checksums and synchronization with tracked files. `npm run build:check` checks generated files alone.
 
-`npm run benchmark` compares the historical per-pixel scan with sparse block selection on a 1920×1080 opaque surface. It excludes copying, encoding and GPU transfer.
+`npm run benchmark` compares full and tiled masking over identical opaque pixel buffers. It reports the median of nine runs after warmup and the largest RGBA read. It excludes browser allocation, copying, encoding and GPU transfer.
 
 ## Extension smoke test
 
@@ -21,9 +21,9 @@ npx playwright install chromium
 npm run test:extension
 ```
 
-The smoke test loads `dist/chromium` in a temporary browser profile. It opens the packaged popup as an extension page with the local fixture active, switches profiles, pauses the host and restores it. A first inline script checks the effective profile on reload. It also checks canvas readback behavior. Set `BROWSER_EXECUTABLE_PATH` to an installed Chromium-based browser that supports command-line extension loading, or use the Playwright Chromium build.
+The smoke test loads `dist/chromium` in a temporary browser profile. It opens the packaged popup as an extension page with the local fixture active, switches profiles, checks that a pin survives global changes, pauses the host, adds another rule and restores the default. A first inline script checks the effective profile on reload. It also checks canvas readback behavior. Set `BROWSER_EXECUTABLE_PATH` to an installed Chromium-based browser that supports command-line extension loading, or use the Playwright Chromium build.
 
-For manual checks, open the toolbar popup on a normal page, change the profile, reload and inspect the marker. Check exact host exclusions with a subdomain, then restart the browser to check persistence. Confirm that a browser-internal page has no host switch available. Check access restrictions in browser settings separately.
+For manual checks, open the toolbar popup on a normal page, change the profile, reload and inspect the marker. Check exact host exclusions with a subdomain, then restart the browser to check persistence. Confirm that an internal browser page has no host selector available. Check access restrictions in browser settings separately.
 
 ## Userscript browser checks
 
@@ -66,7 +66,7 @@ Optional environment variables:
 | `PLAYWRIGHT_BROWSERS_PATH` | Playwright-managed browser binary directory |
 | `PLAYWRIGHT_MODULE_PATH` (userscripts) | Absolute Playwright package directory for an existing external installation |
 
-Browser checks cover both profiles, repeatable PNGs, blob/data URL equality, direct-read policy, crop/negative extents, invalid arguments, source preservation, OffscreenCanvas context selection, generic WebGL reporting, native API identity, same-origin frames and navigation, audio promise/event consistency, high-entropy hints, device filtering, relay reconfiguration/subclassing, duplicate profiles, reload stability, denied storage, and absent optional APIs. Unsupported optional interfaces are reported as skipped rather than counted as tested.
+Browser checks cover failure reasons, independent hardware reporting, both profiles, repeatable PNGs, blob/data URL equality, direct-read policy, crop/negative extents, invalid arguments, source preservation, OffscreenCanvas context selection, generic WebGL reporting, native API identity, same-origin frames and navigation, audio promise/event consistency, high-entropy hints, device filtering, relay reconfiguration/subclassing, duplicate profiles, reload stability, denied storage, and absent optional APIs. Unsupported optional interfaces are reported as skipped rather than counted as tested.
 
 The GitHub workflow runs core checks on Linux/Windows with Node.js 22/24. Linux Chromium/Firefox checks use the official Playwright container with browser/system dependencies already installed. The image version must match the pinned npm dependency; a build test enforces that match. See the [official container documentation](https://playwright.dev/docs/docker). A workflow definition is not evidence of a successful hosted run; inspect the actual Actions results after publishing.
 

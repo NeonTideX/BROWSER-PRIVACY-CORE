@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
-import { outputs, checkedOutputs, root } from '../scripts/build.mjs';
+import { outputs, checkedOutputs } from '../scripts/build.mjs';
+import { root } from '../scripts/lib/project.mjs';
 
 test('distributables are deterministic, standalone, licensed and synchronized', async () => {
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));

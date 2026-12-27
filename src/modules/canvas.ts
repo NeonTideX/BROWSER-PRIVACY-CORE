@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { forEachTile } from '../core/tiles.ts';
 import { perturbPixels } from '../core/pixels.ts';
 import type { Hook } from '../core/patcher.ts';
 import type { Context, Realm } from '../core/types.ts';
@@ -30,11 +31,16 @@ function exportHook({ profile, seed }: Context, surface: Surface, drawing: Drawi
     const context = Reflect.apply(getContext, copy, ['2d', { willReadFrequently: true }]);
     if (!context) return;
     Reflect.apply(drawImage, context, [source, 0, 0]);
-    const image = Reflect.apply(getImageData, context, [0, 0, width, height]) as ImageData;
-    // Keep the original export path for transparent, unchanged or unsupported data.
-    if (!perturbPixels(image, seed(), profile.canvasStride, width, height)) return;
-    Reflect.apply(putImageData, context, [image, 0, 0]);
-    return copy;
+    let changed = false;
+    const mask = seed();
+    forEachTile(width, height, (x, y, w, h) => {
+      const image = Reflect.apply(getImageData, context, [x, y, w, h]) as ImageData;
+      if (!perturbPixels(image, mask, profile.canvasStride, width, height, x, y)) return;
+      Reflect.apply(putImageData, context, [image, x, y]);
+      changed = true;
+    });
+    // Preserve native encoding and unbound-surface errors for unchanged snapshots.
+    return changed ? copy : undefined;
   }
 
   return (target, receiver, args) => {
@@ -57,7 +63,7 @@ export function installCanvas(context: Context) {
     copy.height = height;
     return copy;
   });
-  for (const key of ['toDataURL', 'toBlob']) patch.must(patch.method(surface, key, hook), key);
+  for (const key of ['toDataURL', 'toBlob']) patch.requireMethod(surface, key, hook);
   return true;
 }
 
@@ -67,5 +73,5 @@ export function installOffscreen(context: Context) {
   const drawing = offscreenContext(win);
   if (!drawing || !Canvas.prototype.convertToBlob) return false;
   const hook = exportHook(context, Canvas.prototype, drawing, (w, h) => new Canvas(w, h));
-  return patch.must(patch.method(Canvas.prototype, 'convertToBlob', hook), 'OffscreenCanvas.convertToBlob');
+  return patch.requireMethod(Canvas.prototype, 'convertToBlob', hook);
 }

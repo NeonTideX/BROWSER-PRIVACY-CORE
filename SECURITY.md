@@ -6,4 +6,4 @@ For a sensitive vulnerability, use [GitHub private vulnerability reporting](http
 
 Include the browser/manager versions, active profile, a minimal reproduction, expected and actual behavior, and affected surfaces. Ordinary compatibility issues can use the bug-report issue form. Remove cookies, tokens, private URLs, identifiers, and browser profile data before sharing logs.
 
-For extension issues, include the installation method and version. Remove hostnames from screenshots of the popup and saved exclusions.
+For extension issues, include the installation method and version. Remove hostnames from screenshots of the popup and host rules.

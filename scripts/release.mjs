@@ -1,24 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { mkdir, cp, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { checkedOutputs, root, writeOutputs } from './build.mjs';
+import { unzipSync } from 'fflate';
+import { checkedOutputs } from './build.mjs';
+import { archive, checksums, writeOutputs } from './lib/artifacts.mjs';
+import { extensionName, metadata, profiles, project, root, userscriptName } from './lib/project.mjs';
 
-const artifacts = await checkedOutputs();
-const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-const directory = join(root, 'release', `v${version}`);
-await mkdir(directory, { recursive: true });
-await writeOutputs(directory, artifacts);
-for (const filename of ['LICENSE', 'README.md', 'CHANGELOG.md']) {
-  await copyFile(join(root, filename), join(directory, filename));
+const { tag, version } = await metadata();
+if (process.env.RELEASE_TAG && process.env.RELEASE_TAG !== tag) throw new Error('Tag and package version differ');
+
+function git(...args) {
+  return execFileSync('git', args, { cwd: root, maxBuffer: 32 * 1024 * 1024 });
 }
-const source = join(directory, 'source');
-await mkdir(source, { recursive: true });
-for (const name of ['src', 'scripts', 'tests', 'docs', '.github', '.editorconfig', '.gitattributes', '.gitignore',
-  'package.json', 'package-lock.json', 'tsconfig.json', 'LICENSE', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md',
-  'CODE_OF_CONDUCT.md', 'SUPPORT.md']) {
-  await cp(join(root, name), join(source, name), { recursive: true });
+
+// Package only committed paths. Never recurse over local build caches or older releases.
+const commit = git('rev-parse', '--verify', 'HEAD').toString().trim();
+git('diff', '--quiet', commit, '--');
+const dist = await checkedOutputs();
+const tree = unzipSync(git('archive', '--format=zip', commit));
+const source = new Map();
+for (const [name, bytes] of Object.entries(tree)) {
+  if (!name.endsWith('/')) source.set(`${project}-${version}/${name}`, bytes);
 }
-await writeOutputs(join(source, 'dist'), artifacts);
-await writeFile(join(directory, 'SOURCE.txt'),
-  `BROWSER PRIVACY CORE ${version}\nLicense: GPL-3.0-or-later\nComplete corresponding source and build instructions are included in source/.\n`);
-console.log(`Prepared release/v${version}/. Publish source with the extension and userscripts.`);
+for (const path of ['package.json', 'package-lock.json', 'tsconfig.json', 'LICENSE', `docs/releases/${tag}.md`]) {
+  if (!tree[path]) throw new Error(`Missing release source: ${path}`);
+}
+for (const [name, data] of dist) {
+  if (!tree[`dist/${name}`] || !Buffer.from(data).equals(tree[`dist/${name}`])) {
+    throw new Error(`Uncommitted artifact: ${name}`);
+  }
+}
+
+const assets = new Map([
+  ['LICENSE', tree.LICENSE],
+  [`${project}-${version}-source.zip`, archive(source)],
+]);
+for (const name of [extensionName, ...profiles.map(userscriptName)]) assets.set(name, dist.get(name));
+assets.set('SHA256SUMS', checksums(assets));
+await writeOutputs(join(root, 'release', tag), assets);
+console.log(`Prepared ${assets.size} verified release files for ${tag} at ${commit}.`);

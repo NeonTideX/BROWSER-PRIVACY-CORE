@@ -3,25 +3,36 @@
 [![CI](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/actions/workflows/ci.yml/badge.svg)](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-A Chromium extension and two standalone userscripts for reducing the information exposed by selected browser APIs. The same TypeScript core runs in both formats. No account, telemetry, remote code or runtime libraries.
+Reduce the browser details exposed to websites. Use a Chromium extension with per-host rules, or install a standalone userscript. Both formats run the same TypeScript core locally without accounts, telemetry or remote code.
+
+**[Download the extension](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/latest/download/BROWSER-PRIVACY-CORE.chromium.zip)** · [Latest release](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/latest) · [What's new in 2.1.0](docs/releases/v2.1.0.md) · [Checksums](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/latest/download/SHA256SUMS)
 
 ## Install
 
-**Choose one installation.** Disable any previous copy and reload existing tabs. The first active profile in a document wins.
+Choose one format and disable other copies. The first active installation in a document wins.
 
 ### Chrome or Edge
 
-1. [Download the Chromium extension ZIP](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.chromium.zip) and extract it to a permanent folder. A checkout already includes [dist/chromium](dist/chromium).
+1. Extract the [extension ZIP](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/latest/download/BROWSER-PRIVACY-CORE.chromium.zip) to a permanent folder. A checkout already includes [dist/chromium](dist/chromium).
 2. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
-3. Open the extension popup. **Stable** is the default. Select **Hardened** to change the global profile or use the switch to pause protection for the current host. Reload affected tabs.
+3. Open the toolbar popup, choose your global default and reload existing tabs. Stable works best for everyday browsing.
 
-The extension targets Chromium 119+. An unpacked installation needs manual updates. Exact-host pauses apply to both HTTP and HTTPS across ports. Subdomains and embedded third-party hosts have separate rules. See [installation and troubleshooting](docs/INSTALLATION.md).
+<p>
+  <img src="docs/popup.png" width="344" alt="Profile popup with a Stable default and controls for the current host">
+  <img src="docs/popup-rules.png" width="344" alt="Host rules with search, saved profiles and a paused host">
+</p>
+
+**Default** follows your global choice. **Stable** and **Hardened** pin the current host to a profile, even after you change the default. **Pause** excludes the host. Open **Host rules** to search, add, edit or remove rules without visiting a site.
+
+For example, set Hardened globally, pin a video calling site to Stable and pause protection for a photo editor. Rules match exact hostnames over HTTP and HTTPS across ports. Subdomains and embedded third-party hosts are evaluated separately.
+
+The extension targets Chromium 119+. Unpacked installations require manual updates. Reuse the same folder and reload the extension to carry forward your 2.0 pauses. See [installation and troubleshooting](docs/INSTALLATION.md).
 
 ### Userscript managers
 
 [Install Stable](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.stable.user.js) · [Install Hardened](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.hardened.user.js)
 
-Use a manager that supports page-realm injection at document start. Manage exclusions through the manager. Existing 1.x installations keep their script names, namespace and update URLs. See [migration](docs/MIGRATION.md) for older versions and switching formats.
+Use a manager that supports page-realm injection at document start. Manage exclusions in the manager. These links follow `main` and preserve existing update identities. For a fixed version, use the [release attachments](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases/latest). See [migration](docs/MIGRATION.md).
 
 ## Choose a profile
 
@@ -42,7 +53,7 @@ Use a manager that supports page-realm injection at document start. Manage exclu
 
 ## Privacy and limitations
 
-The extension uses `scripting` and HTTP/HTTPS host access to register a local page script. It stores the chosen profile and paused hostnames in extension-local storage. The page script uses origin-scoped session storage for repeatable masks when available. Pages can inspect that entry and the diagnostic marker. See [architecture](docs/ARCHITECTURE.md).
+The extension uses `scripting` and HTTP/HTTPS host access to register a local page script. It stores the global profile and explicit host rules in extension-local storage. The page script uses origin-scoped session storage for repeatable masks when available. Pages can inspect that entry and the diagnostic marker. See [architecture](docs/ARCHITECTURE.md).
 
 The core cannot hide your network address or guarantee anonymity. Scripts and generic values can be detectable. Workers, WebGPU, direct WebGL pixel reads, HTTP headers, fonts and other surfaces remain exposed. Very small, transparent, oversized or unsupported images may be unchanged. Read the [threat model](docs/THREAT-MODEL.md) before relying on coverage.
 
@@ -54,9 +65,9 @@ Open its developer console and inspect the frozen status object.
 window[Symbol.for('BrowserPrivacyCore')]
 ```
 
-Each module reports `enabled`, `inactive` or `unavailable`. Inactive modules are disabled by policy or absent from the browser. Unavailable modules encountered an installation error. The popup shows saved settings. The console reports the profile that started in the current document.
+Each module reports `enabled`, `inactive` or `unavailable`. The `reasons` field distinguishes disabled policy, missing APIs, failed installation and incomplete rollback. The popup shows saved settings. The console reports the profile that started in the current document.
 
-For interactive local probes, run `npm run demo` in a checkout after installing development dependencies. Open the printed loopback address.
+For an interactive list of modules and local probes, run `npm run demo` in a checkout. Open the printed loopback address.
 
 ## Develop
 
