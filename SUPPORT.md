@@ -12,4 +12,4 @@ Security vulnerabilities belong in [private vulnerability reports](https://githu
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Keep reports focused and provide enough information to reproduce the issue. Maintainers provide support on a best-effort basis; there is no response-time or compatibility guarantee.
 
-The maintained release line is V1 (`1.x`) and development continues on main. V1 intentionally replaces the older 6.x numbering; reinstall manually when migrating. Older or modified builds may need to be reproduced against the current release before investigation.
+Development continues on `main`. Include whether you loaded the Chromium extension or installed a userscript. Redact paused hostnames from screenshots. See [migration](docs/MIGRATION.md) for profile changes and upgrades.

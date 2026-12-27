@@ -1,4 +1,12 @@
-# V1 validation
+# Validation record
+
+## 2.0.0 development build · 2026-12-27
+
+Windows x64, Node.js 26.8.1, npm 12.2.0, Playwright 1.65.1.
+
+- `npm run check` passed strict type checking and 18 fast tests, including deterministic output, checksum coverage and matching archive contents.
+- An isolated Edge 159.0.4402.78 profile loaded the unpacked extension. The smoke check exercised the packaged popup as an extension page and verified Stable, Hardened, pause and resume on a loopback host after reload. It checked the profile at first inline script execution and compared readback behavior.
+- Scope was limited to fast checks and this extension path. The full userscript browser matrix, manager installs, toolbar interaction, browser restarts, live sites, real TURN calls and performance benchmarks were outside this local run.
 
 ## V1 - 2026-10-26
 

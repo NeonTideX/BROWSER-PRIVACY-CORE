@@ -1,18 +1,22 @@
-# V1 migration guide
+# Migrating to 2.x
 
-## V1 numbering and 6.x migration
+## From a 1.x userscript
 
-V1 (`1.0.0`) is the maintained release line after the previously published 6.0.0 version. The lower number is intentional. Users must manually install one V1 profile and disable every old script, because userscript managers generally will not offer a numeric downgrade as an update. V1 uses a new name/namespace and a version-independent diagnostic marker: `window[Symbol.for('BrowserPrivacyCore')]`.
+Keep your current script if you want to continue using a manager. Names, the `urn:browser-privacy-core:v1` namespace, raw URLs, diagnostic marker and session storage key are unchanged. Check for an update in your manager and reload open pages.
 
-The 6.x diagnostic marker remains a guard alias, so old and new cores do not stack in the same document. The first active core wins until reload. V1 starts a new storage key, `__browser_privacy_core_seed_v1`, and a new block-based pixel mask. Existing seed entries are not deleted; old and V1 exported fingerprints should not be expected to match. Within V1, reload, crop, and lossless export consistency remain covered by tests.
+To use the Chromium extension, disable the userscript first. Load the [unpacked extension](INSTALLATION.md) and choose a profile. Stable is the default. Manager exclusions remain in your manager and must be re-entered as paused hosts if needed. No browsing data is imported.
 
-This release also adds reversible module-installation transactions, separates frame lifecycle code, shares fallback seeds with frames installed by the same runtime, and includes all community documents in release source packages.
+## From 5.x or 6.x
 
-## Current upgrade procedure
+Disable all legacy copies and install the extension or one current userscript manually. The numbering and userscript identity changed when the 1.x line began. The first active installation in a document wins, including older scripts with the legacy marker.
 
-1. Disable or remove all legacy V5.x/6.x scripts and previous copies.
-2. Manually install exactly one V1 script from `dist/`.
-3. Reload affected pages. Restart active calls or offline audio tasks before comparing behavior.
-4. Check the diagnostic object and test sites you rely on.
+## Diagnostics and behavior
 
-Legacy seed keys are not migrated. V1 uses `__browser_privacy_core_seed_v1`. Disabling V1 and reloading returns browser APIs to their normal state unless another extension or script also patches them.
+- `modules.canvas` covers HTML exports. Check `modules.offscreen` and `modules.canvasReadback` separately.
+- The cosmetic function-source wrapper and its `nativeSources` status were removed. The browser's own `Function.prototype.toString` stays in place.
+- The existing `__browser_privacy_core_seed_v1` entry remains usable. A page that never requests a mask can now finish without creating it.
+- Reload pages after changing profile, installation method or host rules. Removing a script does not undo changes already made to a live document.
+
+## For contributors
+
+Source now lives in TypeScript under `src/`. Install the pinned development tools with `npm ci --ignore-scripts` on Node.js 22.18 or later. Run `npm run build` and `npm run check`. The old source modules and hand-written concatenator are retired.

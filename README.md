@@ -1,109 +1,79 @@
 # BROWSER PRIVACY CORE
 
 [![CI](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/actions/workflows/ci.yml/badge.svg)](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/actions/workflows/ci.yml)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-Two standalone browser privacy userscripts built from one lightweight, auditable core.
-
-**Stable** favors everyday compatibility. **Hardened** trades more compatibility for stronger restrictions on selected fingerprinting surfaces. Both run locally, make no telemetry requests, and ship as readable, standalone JavaScript with no runtime dependencies.
+A Chromium extension and two standalone userscripts for reducing the information exposed by selected browser APIs. The same TypeScript core runs in both formats. No account, telemetry, remote code or runtime libraries.
 
 ## Install
 
-**Replacing an older installation? Reinstall manually.** Disable or remove previous copies, install exactly one profile, and reload existing tabs. The compatibility guard prevents multiple cores from stacking in one document.
+**Choose one installation.** Disable any previous copy and reload existing tabs. The first active profile in a document wins.
 
-1. Use a userscript manager that supports execution in the page's JavaScript realm. Violentmonkey is the primary target; Tampermonkey is a compatibility target that needs manual verification.
-2. Install one profile from the public repository:
-   - [Install Stable](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.stable.user.js) — recommended for everyday use.
-   - [Install Hardened](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.hardened.user.js) — stricter restrictions, with the tradeoffs below.
-3. Confirm installation in your manager, disable previous versions and other copies, then reload open tabs.
+### Chrome or Edge
 
-Install **one profile at a time**. The first profile installed in a document wins. You do not need Node.js or a build step to use either script. If opening a local file does not launch your manager, create a new script in its editor and paste the complete file. On GitHub, open the script's **Raw** view.
+1. [Download the Chromium extension ZIP](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.chromium.zip) and extract it to a permanent folder. A checkout already includes [dist/chromium](dist/chromium).
+2. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
+3. Open the extension popup. **Stable** is the default. Select **Hardened** to change the global profile or use the switch to pause protection for the current host. Reload affected tabs.
 
-The scripts request `document-start`, page injection, and HTTP/HTTPS pages, including frames. Execution timing and page-realm injection depend on the manager, browser, CSP, and extension permissions. Check the [installation guide](docs/INSTALLATION.md) when a script appears inactive.
+The extension targets Chromium 119+. An unpacked installation needs manual updates. Exact-host pauses apply to both HTTP and HTTPS across ports. Subdomains and embedded third-party hosts have separate rules. See [installation and troubleshooting](docs/INSTALLATION.md).
+
+### Userscript managers
+
+[Install Stable](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.stable.user.js) · [Install Hardened](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.hardened.user.js)
+
+Use a manager that supports page-realm injection at document start. Manage exclusions through the manager. Existing 1.x installations keep their script names, namespace and update URLs. See [migration](docs/MIGRATION.md) for older versions and switching formats.
 
 ## Choose a profile
 
-| Surface | Stable | Hardened |
+| Browser surface | Stable | Hardened |
 | --- | --- | --- |
-| Canvas PNG/data URL/blob export | Sparse, deterministic RGB bit replacement | Denser, deterministic RGB bit replacement |
-| Direct 2D `getImageData` | Native | Protected, with native coordinate conversion |
-| Main-realm OffscreenCanvas blob export | Protected using a temporary copy | Protected using a temporary copy |
-| WebGL GPU strings | Generic `WebGL` strings | Debug extension hidden; strings also masked |
-| Reported CPU threads | Rounded down to powers of two, capped at 8 | Rounded down to powers of two, capped at 4 |
-| Reported device memory | Capped at 8 GB when available | Capped at 4 GB when available |
-| WebRTC | Native behavior | Relay-only at construction and reconfiguration |
-| Offline audio buffers | Native | Sparse deterministic perturbation of nonzero samples |
-| High-entropy Client Hints results | Native | Only native `brands`, `mobile`, and `platform` retained |
-| Battery API | Native | Existing `getBattery` method disabled |
-| Media device enumeration | Native | Only devices with nonempty permission-authorized labels retained |
-| Permissions, plugins, MIME types, `webdriver` | Native | Native |
+| Canvas data URL and blob exports, including main-thread OffscreenCanvas | Sparse RGB changes | Denser RGB changes |
+| Direct 2D pixel reads | Native | Coordinate-aligned RGB changes |
+| WebGL renderer information | Generic GPU strings | Also hides the debug renderer extension |
+| Reported CPU threads | Power of two, up to 8 | Power of two, up to 4 |
+| Device memory, where exposed | Up to 8 GB | Up to 4 GB |
+| WebRTC | Native | Relay-only connections |
+| Offline audio | Native | Sparse changes to nonzero samples |
+| High-entropy JavaScript Client Hints | Native | Only brands, mobile and platform retained |
+| Battery access | Native | Existing battery method disabled |
+| Media device enumeration | Native | Devices with nonempty labels only |
 
-**Hardened can prevent calls and peer-to-peer features from connecting when a site does not supply a working TURN relay.** It can also affect image editors, offline audio exports, battery-aware sites, hardware adaptation, and device pickers. Start with Stable; use your manager's per-site exclusions when needed. Neither profile changes `getUserMedia`, media tracks, `HTMLMediaElement`, or the real-time `AudioContext` implementation. Hardened does change offline-rendered audio, which a site may subsequently play or export.
+**Hardened can break calls when the site lacks a working TURN relay.** Use Stable for ordinary browsing. Pause protection for exact-pixel image editing or bit-exact audio exports. Both profiles leave media capture, playback, real-time audio, permissions and automation state alone.
 
-## What this can and cannot do
+## Privacy and limitations
 
-These scripts reduce selected JavaScript-visible signals. They do **not** provide anonymity, erase a fingerprint, hide your HTTP IP address, or guarantee a lower uniqueness score. Generic values and JavaScript hooks can themselves be detected. Test representative sites before broad use.
+The extension uses `scripting` and HTTP/HTTPS host access to register a local page script. It stores the chosen profile and paused hostnames in extension-local storage. The page script uses origin-scoped session storage for repeatable masks when available. Pages can inspect that entry and the diagnostic marker. See [architecture](docs/ARCHITECTURE.md).
 
-Canvas protection keeps the source unchanged and uses the same coordinate-based mask across supported reads and lossless exports. It modifies selected fully opaque 8-bit RGB pixels by at most one per channel; alpha, transparent pixels, and unsupported pixel formats stay native. Stable skips export snapshots over 4,194,304 pixels; Hardened skips exports or individual readback results over 8,388,608 pixels. Very small, transparent, oversized, color-managed, lossy, or unsupported surfaces may reveal original information. Direct WebGL `readPixels`, workers, service workers, WebGPU, fonts, network headers, and many other fingerprinting surfaces are outside this project's coverage.
+The core cannot hide your network address or guarantee anonymity. Scripts and generic values can be detectable. Workers, WebGPU, direct WebGL pixel reads, HTTP headers, fonts and other surfaces remain exposed. Very small, transparent, oversized or unsupported images may be unchanged. Read the [threat model](docs/THREAT-MODEL.md) before relying on coverage.
 
-The seed is random and stored in origin-scoped `sessionStorage`. It is stable across reloads in the same tab, not a persistent cross-site identity. Storage-denied pages use a fresh seed; frames installed by that runtime share the seed for their origin. Same-origin frames receive the full core where accessible; cross-origin frames require the manager to execute the script in those frames. A userscript cannot guarantee that it beats every page script or every frame's first instruction. See [threat model and limitations](docs/THREAT-MODEL.md).
+## Check a page
 
-## Verify an installation
-
-In a page's developer console:
+Open its developer console and inspect the frozen status object.
 
 ```js
 window[Symbol.for('BrowserPrivacyCore')]
 ```
 
-The frozen diagnostic object reports the version, selected profile, and module status. It contains no seed. `enabled` means the module started, `inactive` means disabled by the profile or absent in the browser, and `unavailable` means installation encountered an error. Failed module installation rolls back its reversible patches so a locked API does not silently leave that module half-installed. `nativeSources` reports the cosmetic function-source compatibility layer separately. Diagnostics are not proof that every surface is covered.
+Each module reports `enabled`, `inactive` or `unavailable`. Inactive modules are disabled by policy or absent from the browser. Unavailable modules encountered an installation error. The popup shows saved settings. The console reports the profile that started in the current document.
 
-For a local diagnostic page:
-
-```sh
-npm run demo
-```
-
-Open the printed localhost URL after installing a profile. The page performs only local browser API probes; its WebRTC probe uses no STUN or TURN servers.
+For interactive local probes, run `npm run demo` in a checkout after installing development dependencies. Open the printed loopback address.
 
 ## Develop
 
-Node.js 22 or newer is required. Source and build tools use ordinary ECMAScript modules: no TypeScript transpiler, runtime loader, or bundler dependency is needed.
+Use Node.js 22.18+ and npm. No build is required to install the committed artifacts.
 
 ```sh
 npm ci --ignore-scripts
 npm run build
 npm run check
-npx playwright install chromium
-npm run test:browser
-npm run benchmark
 ```
 
-`npm run check` works without installing dependencies because the build and unit tests use Node built-ins. Playwright is the only direct development dependency and is pinned in `package-lock.json`. CI additionally runs the browser suite on Firefox. Real userscript-manager injection remains a manual test; see [testing](docs/TESTING.md).
+Edit [src/](src/) and commit regenerated [dist/](dist/) with it. The build compiles two page bundles, the extension worker and the popup. It also writes an unpacked extension, a reproducible ZIP, userscript metadata and [SHA-256 checksums](dist/SHA256SUMS). The checks verify strict types, core behavior, packaging and generated bytes.
 
-The core selects one pixel candidate per deterministic coordinate block instead of hashing every pixel. Crop alignment, source preservation, alpha handling, and idempotence are retained. The benchmark compares masking cost with the previous published scan; codec and canvas-copy costs are excluded, and timings depend on the machine.
-
-```text
-src/                    Shared core and profile configuration
-src/modules/            Canvas, WebGL, navigator, audio, and WebRTC patches
-scripts/                Reproducible build, browser tests, demo, release preparation
-tests/                  Unit and generated-artifact regression tests
-dist/                   Two installable userscripts and SHA-256 checksums
-docs/                   Installation, architecture, migration, testing, and release notes
-.github/workflows/      CI and version-tag artifact preparation
-```
-
-Edit `src/`, then rebuild. Commit `dist/` together with source changes; CI rejects stale artifacts. Configure profiles in [`src/profiles.js`](src/profiles.js). The build emits the metadata block and embeds one frozen profile in each script. Installation and automatic update URLs point to the public repository's `main` branch; see [publishing](docs/RELEASING.md).
-
-## Project resources
-
-- [Changelog](CHANGELOG.md) and [Releases](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases)
-- [Contributing](CONTRIBUTING.md), [community conduct](CODE_OF_CONDUCT.md), and [support](SUPPORT.md)
-- [Security policy](SECURITY.md)
-
+- [Testing and browser setup](docs/TESTING.md) · [Recorded validation](docs/VALIDATION.md)
+- [Changelog](CHANGELOG.md) · [Publishing](docs/RELEASING.md) · [Releases](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE/releases)
+- [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
 
 ## License
 
-Licensed under **GNU GPL version 3 or any later version**, SPDX identifier **`GPL-3.0-or-later`**. See [`LICENSE`](LICENSE). The license text is the unmodified GNU GPL v3; the “or later” choice is specified by this notice, package metadata, and source headers.
-
-This repository includes complete corresponding source and reproducible build instructions. Distribute that source and the GPL notices with modified releases. [Migration notes](docs/MIGRATION.md) explain installation and profile switching. Playwright is a development-only dependency under its own license; it is not embedded in the userscripts.
+GNU GPL version 3 or any later version (`GPL-3.0-or-later`). See [LICENSE](LICENSE). Distribute the corresponding source, build instructions and license notices with modified releases.

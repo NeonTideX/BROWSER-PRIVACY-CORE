@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### 2.0.0
+
+- Add a Chromium Manifest V3 extension with a global Stable or Hardened profile, exact-host pauses, a local settings popup and a reproducible installation ZIP.
+- Replace manual JavaScript source concatenation with strict TypeScript and esbuild. The extension and existing userscript update URLs deliver the same page code. Stable omits Hardened-only installers.
+- Defer origin storage until masking, skip unchanged canvas writes and avoid wrapper allocations for numeric readback and GPU parameters.
+- Separate HTML canvas, offscreen export and readback installation. Include frame observers and listeners in transaction rollback. Leave global function reflection untouched.
+- Check the packaged extension against the unpacked tree, hash all outputs and add a local Chromium extension smoke check.
+
+### Earlier work on main
+
 - Process full-width canvas reads in one pass over the intersecting blocks, preserving the existing mask bytes and crop alignment.
 - Share canvas export and navigator result handling, reduce temporary allocations in API wrappers, and release descriptor rollback records after installation.
 - Reuse assembled source across both builds and reuse the verified artifact list during release packaging.

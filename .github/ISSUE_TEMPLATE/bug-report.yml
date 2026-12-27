@@ -5,7 +5,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Browser, OS, userscript manager, and their versions.
+      description: Browser, OS, installation method (extension or userscript), manager if applicable, and versions.
     validations:
       required: true
   - type: dropdown
@@ -21,7 +21,7 @@ body:
     id: reproduction
     attributes:
       label: Minimal reproduction
-      description: Include steps, expected behavior, actual behavior, and whether disabling the script fixes it. Remove private data.
+      description: Include steps, expected behavior, actual behavior, and whether disabling the extension or script and reloading fixes it. Remove private data.
     validations:
       required: true
   - type: textarea

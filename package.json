@@ -1,21 +1,31 @@
 {
   "name": "browser-privacy-core",
-  "version": "1.0.0",
-  "description": "Two dependency-free privacy userscripts built from one auditable core.",
+  "version": "2.0.0",
+  "description": "A local Chromium privacy extension and two standalone userscripts built from a shared TypeScript core.",
   "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:check": "node scripts/build.mjs --check",
     "test": "node --test tests/core.test.mjs tests/build.test.mjs",
     "test:browser": "node scripts/browser-test.mjs",
-    "check": "npm run build:check && npm test",
-    "verify": "npm run check && npm run test:browser",
+    "check": "npm run typecheck && npm test",
+    "verify": "npm run check && npm run test:extension && npm run test:browser",
     "benchmark": "node scripts/benchmark.mjs",
     "demo": "node scripts/serve.mjs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:extension": "node scripts/extension-test.mjs"
   },
-  "devDependencies": { "playwright": "1.65.1" }
+  "devDependencies": {
+    "@types/chrome": "0.3.10",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.2",
+    "playwright": "1.65.1",
+    "typescript": "7.1.2"
+  }
 }

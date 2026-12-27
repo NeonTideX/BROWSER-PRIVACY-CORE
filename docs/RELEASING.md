@@ -1,41 +1,19 @@
 # Publishing and releases
 
-## Repository checkout
+## Prepare artifacts
 
-The public repository is [NeonTideX/BROWSER-PRIVACY-CORE](https://github.com/NeonTideX/BROWSER-PRIVACY-CORE), with `main` as its default branch. Use a Git checkout for the release commands below:
+1. Set the same version in `package.json` and `package-lock.json`. Use a numeric three-part version compatible with the extension manifest. Update the changelog.
+2. Use Node.js 22.18+ and run `npm ci --ignore-scripts`, `npm run build` and `npm run check`. Review the generated manifest, permissions and userscript metadata.
+3. Run `npm run test:extension` with Chromium and `npm run test:browser` with the target engines. Follow the [manual checklist](TESTING.md) and record actual results in [VALIDATION.md](VALIDATION.md).
+4. Run `npm run release` in a clean checkout. It verifies tracked output and prepares `release/vVERSION/` with the extension folder and ZIP, both userscripts, checksums, license, README, changelog and complete source tree. Rebuilds require the TypeScript config and lockfile included in that tree.
+5. Commit source and `dist/` together. The raw links on `main` become live when pushed. Review CI before tagging.
 
-```sh
-git clone https://github.com/NeonTideX/BROWSER-PRIVACY-CORE.git
-cd BROWSER-PRIVACY-CORE
-```
+## Distribution
 
-A source-only folder without `.git` can run the build and tests, but needs a fresh checkout before Git commands or pushes are available. GitHub Desktop can also clone this repository.
+A version tag matching `v` plus the package version triggers the preparation workflow. It checks the version, exercises the extension and Chromium userscript paths, and uploads an Actions artifact for review. Publishing a GitHub Release is a separate step. Attach the ZIP, userscripts, checksums and corresponding source with license and build instructions.
 
-## Before each release
+The extension ZIP has `manifest.json` at its root. Extract it before loading. Unpacked installations require manual updates. Userscript managers control their own update checks against the raw files on `main`. Forks should adjust `repository` in [build.mjs](../scripts/build.mjs) and update documentation links before distribution.
 
-1. Update `package.json` and the root package entry in `package-lock.json`, update the changelog, and keep both profiles on the same version.
-2. Run `npm run build`, `npm run check`, and `npm run test:browser` with installed browsers.
-3. Complete the manual userscript-manager and site checks in `TESTING.md`.
-4. Run `npm run release`. It verifies that outputs match source and prepares `release/vVERSION/` with both scripts, checksums, the license, and a complete `source/` tree.
-5. Commit source and `dist/`. After pushing, check CI before tagging.
+## Build dependencies
 
-For this release:
-
-```sh
-git tag -a v1.0.0 -m "BROWSER PRIVACY CORE V1"
-git push origin v1.0.0
-```
-
-The tag workflow verifies the package/tag version match, runs the Chromium suite, and uploads a release artifact containing scripts and source. It does not create a public GitHub Release automatically. Download the artifact, review it, and attach it to a GitHub Release along with both installable script files and `SHA256SUMS`. GitHub also offers source archives for the tag.
-
-V1 intentionally resets version numbering from 6.x to 1.x. Mark the V1 GitHub Release as latest explicitly, and include the manual-reinstallation instructions in its release notes. The userscript namespace changes to `urn:browser-privacy-core:v1`; existing 6.x installs will not automatically accept a numerically lower version.
-
-Do not publish only the generated files while withholding corresponding source and build instructions. Keep the GPL license and notices with the source and release assets.
-
-## Update links
-
-Generated metadata includes the real `@homepageURL`, `@supportURL`, `@downloadURL`, and `@updateURL` for this repository. Download and update checks use each profile's standalone raw file on `main`. Userscript managers control when updates are checked and installed. To distribute updates from a fork, set `repository` in `scripts/build.mjs` to the fork's owner and repository name, regenerate both scripts, and test the manager's installation/update behavior.
-
-## Supply chain
-
-Userscripts have no `@require`, remote imports, or runtime network dependency. Development uses one pinned direct Playwright dependency. Review dependency updates, the lockfile, and GitHub Action changes before accepting automated updates. `npm ci --ignore-scripts` disables package lifecycle scripts; Playwright browser installation is a separate explicit step.
+TypeScript and Chrome declarations check source. esbuild bundles the entry points. fflate packages the extension with fixed timestamps and ordered entries. Playwright runs browser checks. All are development dependencies. Keep exact versions in the lockfile and match the Playwright container in both workflows. Review dependency and workflow updates before publishing.

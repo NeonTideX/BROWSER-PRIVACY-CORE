@@ -2,18 +2,30 @@
 
 ## Fast checks
 
+Use Node.js 22.18+ and npm.
+
 ```sh
+npm ci --ignore-scripts
 npm run build
 npm run check
 ```
 
-The fast suite verifies deterministic hashing, seed/storage behavior, bounded/idempotent pixels, crop consistency, transparency, cross-realm typed arrays, hardware caps, WebRTC dictionary semantics, patch descriptors/receiver checks, standalone metadata, checksums, and synchronized generated output. It uses only Node built-ins.
+The check runs the strict TypeScript compiler and Node tests. They cover transaction rollback, seed isolation, pixel bounds and crops, WebRTC dictionaries, metadata, deterministic builds, archive contents, checksums and synchronization with tracked files. `npm run build:check` checks generated files alone.
 
-V1 additionally checks transaction rollback and nesting, preservation of earlier successful modules, descriptor-kind conversion, sparse density bounds, clipped/narrow crops, and invalid strides. Browser regressions lock canvas/RTC methods to verify rollback, compare frame exports with storage denied, and cover the legacy 6.x guard.
+`npm run benchmark` compares the historical per-pixel scan with sparse block selection on a 1920×1080 opaque surface. It excludes copying, encoding and GPU transfer.
 
-Run `npm run benchmark` to compare the old per-pixel scan with V1 block selection. It measures a 1920x1080 opaque RGBA mask, reports median timings after warmup, and excludes canvas snapshots, encoding, and GPU transfer. It is a diagnostic benchmark, not a timing-sensitive test or end-to-end speed guarantee.
+## Extension smoke test
 
-## Real browsers
+```sh
+npx playwright install chromium
+npm run test:extension
+```
+
+The smoke test loads `dist/chromium` in a temporary browser profile. It opens the packaged popup as an extension page with the local fixture active, switches profiles, pauses the host and restores it. A first inline script checks the effective profile on reload. It also checks canvas readback behavior. Set `BROWSER_EXECUTABLE_PATH` to an installed Chromium-based browser that supports command-line extension loading, or use the Playwright Chromium build.
+
+For manual checks, open the toolbar popup on a normal page, change the profile, reload and inspect the marker. Check exact host exclusions with a subdomain, then restart the browser to check persistence. Confirm that a browser-internal page has no host switch available. Check access restrictions in browser settings separately.
+
+## Userscript browser checks
 
 ```sh
 npm ci --ignore-scripts
@@ -49,10 +61,10 @@ Optional environment variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `BROWSER_ENGINE` | `chromium` (default) or `firefox` |
+| `BROWSER_ENGINE` (userscripts) | `chromium` (default) or `firefox` |
 | `BROWSER_EXECUTABLE_PATH` | Explicit compatible browser executable |
 | `PLAYWRIGHT_BROWSERS_PATH` | Playwright-managed browser binary directory |
-| `PLAYWRIGHT_MODULE_PATH` | Absolute Playwright package directory for an existing external installation |
+| `PLAYWRIGHT_MODULE_PATH` (userscripts) | Absolute Playwright package directory for an existing external installation |
 
 Browser checks cover both profiles, repeatable PNGs, blob/data URL equality, direct-read policy, crop/negative extents, invalid arguments, source preservation, OffscreenCanvas context selection, generic WebGL reporting, native API identity, same-origin frames and navigation, audio promise/event consistency, high-entropy hints, device filtering, relay reconfiguration/subclassing, duplicate profiles, reload stability, denied storage, and absent optional APIs. Unsupported optional interfaces are reported as skipped rather than counted as tested.
 

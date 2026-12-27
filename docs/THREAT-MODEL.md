@@ -4,16 +4,22 @@
 
 Reduce information exposed by selected browser APIs to ordinary page scripts while retaining as much normal browser behavior as the selected policy allows. This project does not claim anonymity, undetectability, complete fingerprint resistance, or protection from an actively hostile page that deliberately bypasses JavaScript patches.
 
+## Extension permissions and local data
+
+The unpacked Chromium extension requests HTTP/HTTPS host access and scripting permission. This allows its local code to run in matching page contexts, including frames. Review code and permissions before loading an unpacked build. The popup queries the active tab to display its hostname. The extension stores only a global profile and paused hostnames in local extension storage. The browser also retains the content script registration with its exclusion patterns. These hostnames can reveal sites you use to someone with access to your browser profile. Resume a host to remove its exclusion.
+
+A paused hostname does not pause other hosts embedded in that page. Page code can inspect the diagnostic marker and session storage. The core does not forward these to the extension worker. No telemetry or remote configuration is requested.
+
 ## Boundaries
 
-- Network requests still expose the connection's public IP, TLS and HTTP characteristics, and request headers. The script is not a VPN, proxy, or network filter.
+- Network requests still expose the connection's public IP, TLS and HTTP characteristics, and request headers. The core does no network filtering or proxying.
 - WebRTC relay policy applies only to peer connections created through patched constructors in covered realms. Preexisting objects, cached native constructors, unpatched workers, early scripts, and clean realms can bypass it. Stable has no WebRTC IP protection.
-- Same-origin frames can be patched after creation or synchronous access. Cross-origin frames need their own manager injection. Sandboxed opaque origins, `srcdoc`, CSP, and manager timing introduce gaps. Workers, shared workers, and service workers are not patched.
+- Same-origin frames can be patched after creation or synchronous access. Cross-origin frames need their own browser or manager injection. Sandboxed opaque origins, `srcdoc`, CSP, and manager timing introduce gaps. Workers, shared workers, and service workers are not patched.
 - Direct WebGL `readPixels`, WebGPU, font enumeration, screen size, timezone, language, user agent strings, media queries, timing, network APIs, storage, account identifiers, and behavioral signals are outside the protection set.
 - High-entropy Client Hints filtering affects the JavaScript response only. It does not modify browser request headers or low-entropy platform information.
 - Device enumeration filtering uses native device labels as the authorization signal. Devices with empty labels are hidden even if another permission path exists. Authorized native devices and identifiers remain available for legitimate device selection.
 - Disabling battery access changes the observable API shape. This is deliberate restriction, not a convincing emulation of a different browser.
-- Generic GPU strings, hardware caps, deterministic noise, native-source formatting, and the diagnostic marker are observable and can make a browser more unusual. Stronger restrictions do not automatically imply a lower fingerprint uniqueness score.
+- Generic GPU strings, hardware caps, deterministic noise, and the diagnostic marker are observable and can make a browser more unusual. Stronger restrictions do not automatically imply a lower fingerprint uniqueness score.
 
 ## Canvas coverage
 

@@ -1,10 +1,19 @@
 # Installation and troubleshooting
 
-## Manager setup
+## Chromium extension
 
-Install exactly one script from `dist/`, disable older versions, and reload every tab where you want the new version to apply. Removing or disabling a script does not restore already-patched document prototypes; reload the page. Do not combine this project with other fingerprint-spoofing scripts without testing the interaction.
+1. Download the [extension ZIP](https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/BROWSER-PRIVACY-CORE.chromium.zip), extract it to a permanent folder and find `manifest.json`. In a checkout, use `dist/chromium/` directly.
+2. Disable other copies. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, click **Load unpacked** and select that folder.
+3. Allow access on the sites you want to cover and reload those pages. The popup selects Stable or Hardened globally. Changing the switch pauses or resumes the current hostname. **Paused hosts** lists exclusions and lets you remove them individually.
+4. **Reload tab** refreshes the current page. Other tabs keep their current state until navigation or reload. The popup shows the saved policy even if a browser restriction prevents actual injection.
 
-V1 is published as version `1.0.0`, following the previous `6.0.0` release. This is an intentional version-line reset. Install it manually using the V1 links; do not wait for a numeric downgrade to be offered as an automatic update. The new userscript namespace creates a separate install identity. Disable all old profiles before reloading. V1 retains a legacy guard alias to avoid stacking if a 6.x copy is still enabled.
+To update an unpacked installation, replace the contents of the same folder with the new extracted files and click **Reload** on the extensions page. Confirm your profile and paused hosts and reload affected tabs. To uninstall, remove the extension and reload.
+
+The manifest requests `scripting`, `storage` and host access to all HTTP and HTTPS pages. This lets the browser inject the selected local script at document start, show the current hostname and remember local settings. No remote service or browsing history permission is used. Managed browsers may restrict unpacked extensions. Host exclusions cover both schemes and all ports for one hostname. Embedded third-party hosts and subdomains are matched independently.
+
+## Userscript managers
+
+Disable the extension and install one [userscript](../README.md#userscript-managers). See [migration](MIGRATION.md) for existing installations.
 
 The metadata uses `@grant none`, `@inject-into page`, and `@run-at document-start`. Violentmonkey documents the required page realm and timing behavior in its [metadata reference](https://violentmonkey.github.io/api/metadata-block/). Some browsers require developer mode or a separate permission to run userscripts. Check your manager's own instructions.
 
@@ -26,7 +35,7 @@ Run `window[Symbol.for('BrowserPrivacyCore')]` in the page console. Select the r
 
 | Symptom | Check |
 | --- | --- |
-| Diagnostic object is undefined | URL matching, manager enabled state, page injection, CSP, extension permissions, and reload |
+| Diagnostic object is undefined | Paused hosts, browser site access, manager permissions, page injection, CSP and reload |
 | Unexpected profile | Disable duplicate versions, then reload |
 | A module reports `inactive` | It is disabled by the profile or not exposed by this browser |
 | A module reports `unavailable` | Another extension may have locked the prototype, or the browser differs; report a minimal reproduction |
@@ -35,8 +44,8 @@ Run `window[Symbol.for('BrowserPrivacyCore')]` in the page console. Select the r
 | Device list is empty | Hardened hides devices with empty labels; grant the site's normal media permission or use Stable |
 | Fingerprinting score rises | Hook detection and uncommon combinations can increase uniqueness; the score is not a privacy guarantee |
 
-No script sends telemetry or silently reports failures to a server. Module failures are isolated, and some unsupported surfaces fall back to native behavior to avoid breaking the page.
+The core sends no telemetry. Module failures are isolated, and some unsupported surfaces fall back to native behavior to avoid breaking the page.
 
 ## Reset session values
 
-The storage key is `__browser_privacy_core_seed_v1`. Removing that key from the current origin's session storage and reloading generates a new seed. Closing a tab normally ends the session, but browser session restoration and duplicated tabs can preserve or copy session storage. A seed reset changes selected exported pixel values; it does not reset cookies, accounts, or browser storage elsewhere.
+The storage key is `__browser_privacy_core_seed_v1`. Remove that key from the current origin’s session storage and reload to request a fresh seed on the next mask. Closing a tab normally ends the session, but browser session restoration and duplicated tabs can preserve or copy session storage. A seed reset changes selected exported pixel values; it does not reset cookies, accounts, or browser storage elsewhere.

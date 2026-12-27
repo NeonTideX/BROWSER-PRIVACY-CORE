@@ -4,14 +4,17 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { outputs, root } from '../scripts/build.mjs';
+import { unzipSync } from 'fflate';
+import { outputs, checkedOutputs, root } from '../scripts/build.mjs';
 
 test('distributables are deterministic, standalone, licensed and synchronized', async () => {
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  const first = await outputs();
+  const first = await checkedOutputs();
   assert.deepEqual(first, await outputs());
   for (const [filename, body] of first) {
-    assert.equal(await readFile(join(root, 'dist', filename), 'utf8'), body);
+    if (filename === 'SHA256SUMS') continue;
+    const digest = createHash('sha256').update(body).digest('hex');
+    assert.ok(first.get('SHA256SUMS').includes(`${digest}  ${filename}\n`));
     if (!filename.endsWith('.user.js')) continue;
     assert.ok(body.startsWith('// ==UserScript==\n'));
     assert.match(body, /@license\s+GPL-3\.0-or-later/);
@@ -22,9 +25,21 @@ test('distributables are deterministic, standalone, licensed and synchronized', 
     assert.ok(body.includes(`@downloadURL  https://raw.githubusercontent.com/NeonTideX/BROWSER-PRIVACY-CORE/main/dist/${filename}`));
     assert.doesNotMatch(body, /^\s*(import|export)\s/m);
     assert.doesNotMatch(body, /@require|eval\(|new Function\(/);
-    const hash = createHash('sha256').update(body).digest('hex');
-    assert.ok(first.get('SHA256SUMS').includes(`${hash}  ${filename}`));
+    const profile = filename.split('.')[1];
+    assert.ok(body.endsWith(first.get(`chromium/${profile}.js`)));
   }
+  const manifest = JSON.parse(first.get('chromium/manifest.json'));
+  const archive = unzipSync(first.get('BROWSER-PRIVACY-CORE.chromium.zip'));
+  assert.deepEqual(Object.keys(archive).sort(), [...first.keys()].filter(key => key.startsWith('chromium/'))
+    .map(key => key.slice('chromium/'.length)).sort());
+  for (const [key, bytes] of Object.entries(archive)) {
+    assert.deepEqual(Buffer.from(bytes), Buffer.from(first.get('chromium/' + key)));
+  }
+  assert.equal(manifest.version, version);
+  assert.deepEqual(manifest.permissions, ['scripting', 'storage']);
+  assert.ok(first.has('chromium/' + manifest.background.service_worker));
+  assert.ok(first.has('chromium/' + manifest.action.default_popup));
+  assert.doesNotMatch(first.get('chromium/stable.js'), /RTCPeerConnection|OfflineAudioContext|getHighEntropyValues/);
 });
 
 test('browser and release containers match the pinned Playwright dependency', async () => {

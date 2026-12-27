@@ -8,6 +8,7 @@ const port = Number(process.env.PORT ?? 8787);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT must be an integer from 0 to 65535.');
 const routes = new Map([
   ['/', ['docs/diagnostics.html', 'text/html; charset=utf-8']],
+  ['/dist/BROWSER-PRIVACY-CORE.chromium.zip', ['dist/BROWSER-PRIVACY-CORE.chromium.zip', 'application/zip']],
   ['/dist/BROWSER-PRIVACY-CORE.stable.user.js', ['dist/BROWSER-PRIVACY-CORE.stable.user.js', 'text/javascript; charset=utf-8']],
   ['/dist/BROWSER-PRIVACY-CORE.hardened.user.js', ['dist/BROWSER-PRIVACY-CORE.hardened.user.js', 'text/javascript; charset=utf-8']],
 ]);
@@ -29,5 +30,5 @@ const server = createServer(async (request, response) => {
 server.on('error', error => { console.error(error.message); process.exitCode = 1; });
 server.listen(port, '127.0.0.1', () => {
   console.log(`Diagnostics: http://127.0.0.1:${server.address().port}/`);
-  console.log('Install one profile, then reload this page. Press Ctrl+C to stop.');
+  console.log('Load the extension or one userscript, then reload. Press Ctrl+C to stop.');
 });

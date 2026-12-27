@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BROWSER PRIVACY CORE</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+      <path d="M16 2 29 8v7c0 7-6 12-13 15C9 27 3 22 3 15V8Z" fill="#b9f4d0"/>
+      <path d="M16 7v17c5-3 8-6 8-10v-3Z" fill="#173637"/>
+    </svg>
+    <h1>BROWSER PRIVACY CORE</h1>
+    <span id="version"></span>
+  </header>
+  <fieldset disabled>
+    <section class="site">
+      <div>
+        <div id="scope">Current host</div>
+        <bdi id="site">Checking settings…</bdi>
+      </div>
+      <label class="switch">
+        <input id="toggle" type="checkbox" role="switch" aria-label="Enable for this host">
+        <span></span>
+      </label>
+    </section>
+    <main>
+      <h2 id="profile">Global profile</h2>
+      <div class="profiles" role="radiogroup" aria-labelledby="profile">
+        <label><input id="stable" type="radio" name="profile"><span>Stable</span></label>
+        <label><input id="hardened" type="radio" name="profile"><span>Hardened</span></label>
+      </div>
+      <p id="description"></p>
+      <details hidden>
+        <summary>Paused hosts <span id="count"></span></summary>
+        <ul id="hosts"></ul>
+      </details>
+      <footer>
+        <p id="notice" role="status" aria-live="polite"></p>
+        <button id="reload" hidden>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M17 3v6h-6M17 9a7 7 0 1 0-1 5"/>
+          </svg>Reload tab
+        </button>
+      </footer>
+    </main>
+  </fieldset>
+</body>
+</html>

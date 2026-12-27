@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { performance } from 'node:perf_hooks';
-import { mix32, perturbPixels } from '../src/core.js';
+import { mix32 } from '../src/core/seed.ts';
+import { perturbPixels } from '../src/core/pixels.ts';
 
-// Previous published algorithm, retained here only as a performance baseline.
+// Historical per-pixel algorithm, retained here only as a performance baseline.
 function scanEveryPixel(image, seed, stride, width, height) {
   const basis = mix32(seed ^ mix32(width) ^ mix32(height + 0x9e3779b9));
   for (let pixel = 0; pixel < width * height; pixel++) {
@@ -33,5 +34,5 @@ for (const [profile, stride] of [['Stable', 3072], ['Hardened', 128]]) {
   const image = { width: 1920, height: 1080, data: new Uint8ClampedArray(1920 * 1080 * 4).fill(255) };
   const previous = measure(() => scanEveryPixel(image, 42, stride, image.width, image.height));
   const current = measure(() => perturbPixels(image, 42, stride, image.width, image.height));
-  console.log(`${profile}: previous=${previous.toFixed(3)} ms; V1=${current.toFixed(3)} ms; ratio=${(previous / current).toFixed(1)}x`);
+  console.log(`${profile}: per-pixel=${previous.toFixed(3)} ms; block=${current.toFixed(3)} ms; ratio=${(previous / current).toFixed(1)}x`);
 }

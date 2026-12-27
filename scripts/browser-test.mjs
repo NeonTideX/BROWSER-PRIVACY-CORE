@@ -51,6 +51,7 @@ try {
     await page.goto(origin);
     await page.evaluate(() => {
       window.__native = {
+        toString: Function.prototype.toString,
         read: CanvasRenderingContext2D.prototype.getImageData,
         url: HTMLCanvasElement.prototype.toDataURL,
         audio: window.AudioContext,
@@ -136,7 +137,7 @@ try {
         coordinateRange,
         invalidReceiver, invalidCallback, invalidSize,
         empty: document.createElement('canvas').toDataURL().startsWith('data:image/png'),
-        nativeSource: /\[native code\]/.test(canvas.toDataURL.toString()),
+        nativeReflection: Function.prototype.toString === __native.toString,
         apiIntegrity: __native.audio === window.AudioContext && __native.media === window.HTMLMediaElement &&
           __native.streams === window.MediaStream && __native.gum === navigator.mediaDevices?.getUserMedia &&
           __native.permissions === navigator.permissions?.query && __native.plugins === navigator.plugins &&
@@ -149,7 +150,7 @@ try {
     }, { profile, version });
     for (const key of ['repeated', 'changed', 'bounded', 'exportsAgree', 'sourceUnchanged', 'readbackCorrect',
       'cropMatches', 'paddingCorrect', 'negativeMatches', 'coordinateCoercion', 'coordinateRange', 'invalidReceiver', 'invalidCallback', 'invalidSize',
-      'empty', 'nativeSource', 'apiIntegrity', 'hardware', 'markerFrozen', 'versionCorrect']) {
+      'empty', 'nativeReflection', 'apiIntegrity', 'hardware', 'markerFrozen', 'versionCorrect']) {
       check(result[key], `${profile}: ${key}`);
     }
     check(result.status.profile === profile, `${profile}: profile installed`);

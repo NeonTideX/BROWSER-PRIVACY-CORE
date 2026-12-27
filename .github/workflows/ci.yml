@@ -49,7 +49,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run check
+      - run: npm run build:check
+      - run: npm run test:extension
+        if: matrix.browser == 'chromium'
       - run: npm run test:browser
         env:
           BROWSER_ENGINE: ${{ matrix.browser }}

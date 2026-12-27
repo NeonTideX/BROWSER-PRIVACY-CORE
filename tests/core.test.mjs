@@ -2,9 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { hash32, mix32, getSeed, perturbPixels, quantizeHardware, createPatcher } from '../src/core.js';
-import { forceRelay } from '../src/modules/webrtc.js';
-import { profiles } from '../src/profiles.js';
+import { hash32, mix32, getSeed, createSeedStore } from '../src/core/seed.ts';
+import { perturbPixels } from '../src/core/pixels.ts';
+import { createPatcher } from '../src/core/patcher.ts';
+import { quantizeHardware } from '../src/modules/navigator.ts';
+import { forceRelay } from '../src/modules/webrtc.ts';
+import * as profiles from '../src/profiles.ts';
 
 function image(width = 256, height = 128) {
   return { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
@@ -97,21 +100,22 @@ test('relay policy preserves dictionary inheritance, getter receivers and native
   assert.equal(forceRelay(null).iceTransportPolicy, 'relay');
 });
 
-test('patcher preserves descriptors, method identity metadata, receiver validation and toString errors', () => {
+test('patcher preserves descriptors, method metadata, receiver validation and global reflection', () => {
   const context = vm.createContext({});
   const win = vm.runInContext('({ Function, Proxy })', context);
   const owner = vm.runInContext('({ method(a) { if (this !== owner) throw new TypeError("receiver"); return a + 1; } })', context);
   context.owner = owner;
   const original = owner.method;
+  const toString = win.Function.prototype.toString;
   const before = Object.getOwnPropertyDescriptor(owner, 'method');
   const patcher = createPatcher(win);
   patcher.method(owner, 'method', (target, receiver, args) => Reflect.apply(target, receiver, args) * 2);
-  patcher.maskSources();
+
   assert.equal(owner.method(3), 8);
   assert.equal(owner.method.name, original.name);
   assert.equal(owner.method.length, original.length);
   assert.equal(Object.getOwnPropertyDescriptor(owner, 'method').enumerable, before.enumerable);
-  assert.equal(win.Function.prototype.toString.call(owner.method), win.Function.prototype.toString.call(original));
+  assert.equal(win.Function.prototype.toString, toString);
   assert.throws(() => owner.method.call(null), /receiver/);
   assert.throws(() => win.Function.prototype.toString.call({}), /Function.prototype.toString/);
   const locked = Object.freeze({ method() {} });
@@ -196,17 +200,20 @@ test('invalid strides cannot hang or mutate pixels', () => {
   }
 });
 
-test('source masking is idempotent and can be reinstalled after a transaction rollback', () => {
-  const win = vm.runInNewContext('({ Function, Proxy, Error })');
-  const patcher = createPatcher(win);
-  const original = win.Function.prototype.toString;
-  assert.throws(() => patcher.transaction(() => {
-    assert.equal(patcher.maskSources(), true);
-    throw new Error('abort mask');
-  }), /abort mask/);
-  assert.equal(win.Function.prototype.toString, original);
-  assert.equal(patcher.maskSources(), true);
-  const installed = win.Function.prototype.toString;
-  assert.equal(patcher.maskSources(), true);
-  assert.equal(win.Function.prototype.toString, installed);
+test('seed acquisition is lazy and denied storage shares a fallback only for known origins', () => {
+  let reads = 0;
+  let random = 0;
+  const win = {
+    origin: 'https://local.example', Uint32Array, Math,
+    crypto: { getRandomValues: words => words.fill(++random) },
+    get sessionStorage() { reads++; throw new Error('Denied'); },
+  };
+  const make = createSeedStore();
+  const first = make(win);
+  const second = make(win);
+  assert.equal(reads, 0);
+  assert.equal(first(), second());
+  assert.equal(random, 1);
+  win.origin = 'null';
+  assert.notEqual(make(win)(), make(win)());
 });
