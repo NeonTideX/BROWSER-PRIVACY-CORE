@@ -25,7 +25,7 @@
     "@types/chrome": "0.3.10",
     "esbuild": "0.28.2",
     "fflate": "0.8.2",
-    "playwright": "1.65.1",
+    "playwright": "1.66.1",
     "typescript": "7.1.2"
   },
   "repository": "https://github.com/NeonTideX/BROWSER-PRIVACY-CORE"
